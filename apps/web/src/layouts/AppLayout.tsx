@@ -49,6 +49,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useQuery } from '@tanstack/react-query';
 import { useApi } from '../hooks/useApi';
 import { WhatIfDrawer } from '../components/WhatIfDrawer';
+import { isNonRegistered, totalContribution } from '../utils/accountTypes';
 
 const DRAWER_WIDTH = 260;
 const INSIGHT_COUNT_STORAGE_KEY = 'retiree-plan-insight-count';
@@ -104,7 +105,7 @@ function GlobalWhatIfController() {
 
   const rrspTotal = useMemo(() => accounts.filter((a) => ['RRSP', 'RRIF'].includes(a.type)).reduce((s, a) => s + a.balance, 0), [accounts]);
   const tfsaTotal = useMemo(() => accounts.filter((a) => a.type === 'TFSA').reduce((s, a) => s + a.balance, 0), [accounts]);
-  const nonRegTotal = useMemo(() => accounts.filter((a) => a.type === 'NON_REG').reduce((s, a) => s + a.balance, 0), [accounts]);
+  const nonRegTotal = useMemo(() => accounts.filter((a) => isNonRegistered(a.type)).reduce((s, a) => s + a.balance, 0), [accounts]);
   const cashTotal = useMemo(() => accounts.filter((a) => a.type === 'CASH').reduce((s, a) => s + a.balance, 0), [accounts]);
   const totalPortfolio = rrspTotal + tfsaTotal + nonRegTotal + cashTotal;
 
@@ -140,8 +141,8 @@ function GlobalWhatIfController() {
       tfsaBalance: tfsaTotal,
       nonRegBalance: nonRegTotal,
       cashBalance: cashTotal,
-      rrspContribution: accounts.find((a: any) => a.type === 'RRSP')?.annualContribution ?? 0,
-      tfsaContribution: accounts.find((a: any) => a.type === 'TFSA')?.annualContribution ?? 0,
+      rrspContribution: totalContribution(accounts, 'RRSP'),
+      tfsaContribution: totalContribution(accounts, 'TFSA'),
       rrifConversionAge: p.rrifStartAge ?? 71,
       investSurplus: p.investSurplus ?? false,
     };
