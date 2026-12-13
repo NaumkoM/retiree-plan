@@ -21,6 +21,7 @@ import { GuytonKlingerChart } from '../components/charts/GuytonKlingerChart';
 import { HeatmapChart, type HeatmapData } from '../components/charts/HeatmapChart';
 import { HistoricalFanChart } from '../components/charts/HistoricalFanChart';
 import { OutcomeGauge } from '../components/charts/OutcomeGauge';
+import { isNonRegistered, totalContribution } from '../utils/accountTypes';
 
 interface Scenario { id: string; name: string; parameters: string; }
 interface HouseholdMember { id: string; dateOfBirth: string; incomeSources?: { annualAmount: number }[]; }
@@ -172,7 +173,7 @@ function MonteCarloTab() {
         : 45;
       const rrspBalance = (accounts ?? []).filter((a) => a.type === 'RRSP' || a.type === 'RRIF').reduce((s, a) => s + a.balance, 0);
       const tfsaBalance = (accounts ?? []).filter((a) => a.type === 'TFSA').reduce((s, a) => s + a.balance, 0);
-      const nonRegBalance = (accounts ?? []).filter((a) => a.type === 'NON_REG').reduce((s, a) => s + a.balance, 0);
+      const nonRegBalance = (accounts ?? []).filter((a) => isNonRegistered(a.type)).reduce((s, a) => s + a.balance, 0);
       return apiFetch<MCResult>('/projections/monte-carlo', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -323,7 +324,7 @@ function BacktestingTab() {
         : 45;
       const rrspBalance = (accounts ?? []).filter((a) => a.type === 'RRSP' || a.type === 'RRIF').reduce((s, a) => s + a.balance, 0);
       const tfsaBalance = (accounts ?? []).filter((a) => a.type === 'TFSA').reduce((s, a) => s + a.balance, 0);
-      const nonRegBalance = (accounts ?? []).filter((a) => a.type === 'NON_REG').reduce((s, a) => s + a.balance, 0);
+      const nonRegBalance = (accounts ?? []).filter((a) => isNonRegistered(a.type)).reduce((s, a) => s + a.balance, 0);
       return apiFetch<BacktestResult>('/projections/backtest', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -457,7 +458,7 @@ function GuytonKlingerTab() {
         : 45;
       const rrspBalance = (accounts ?? []).filter((a) => a.type === 'RRSP' || a.type === 'RRIF').reduce((s, a) => s + a.balance, 0);
       const tfsaBalance = (accounts ?? []).filter((a) => a.type === 'TFSA').reduce((s, a) => s + a.balance, 0);
-      const nonRegBalance = (accounts ?? []).filter((a) => a.type === 'NON_REG').reduce((s, a) => s + a.balance, 0);
+      const nonRegBalance = (accounts ?? []).filter((a) => isNonRegistered(a.type)).reduce((s, a) => s + a.balance, 0);
       const retirementAge = params.retirementAge ?? 65;
       const growthRate = params.expectedReturn ?? 0.06;
       const yearsUntilRetirement = Math.max(0, retirementAge - currentAge);
@@ -632,7 +633,7 @@ function HeatmapTab() {
       : 45;
     const rrsp = (accounts ?? []).filter((a) => a.type === 'RRSP' || a.type === 'RRIF').reduce((s, a) => s + a.balance, 0);
     const tfsa = (accounts ?? []).filter((a) => a.type === 'TFSA').reduce((s, a) => s + a.balance, 0);
-    const nonReg = (accounts ?? []).filter((a) => a.type === 'NON_REG').reduce((s, a) => s + a.balance, 0);
+    const nonReg = (accounts ?? []).filter((a) => isNonRegistered(a.type)).reduce((s, a) => s + a.balance, 0);
     const totalPortfolio = rrsp + tfsa + nonReg || 500_000;
     const retirementYears = (params.lifeExpectancy ?? 90) - (params.retirementAge ?? 65);
 
@@ -895,7 +896,7 @@ function HistoricalScenariosTab() {
         : 45;
       const rrspBalance = (accounts ?? []).filter(a => a.type === 'RRSP' || a.type === 'RRIF').reduce((s, a) => s + a.balance, 0);
       const tfsaBalance = (accounts ?? []).filter(a => a.type === 'TFSA').reduce((s, a) => s + a.balance, 0);
-      const nonRegBalance = (accounts ?? []).filter(a => a.type === 'NON_REG').reduce((s, a) => s + a.balance, 0);
+      const nonRegBalance = (accounts ?? []).filter((a) => isNonRegistered(a.type)).reduce((s, a) => s + a.balance, 0);
       const data = await apiFetch<RunResult>('/projections/historical-scenarios', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
