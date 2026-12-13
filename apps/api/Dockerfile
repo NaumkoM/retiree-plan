@@ -1,5 +1,7 @@
 # Build stage
 FROM node:26-bookworm-slim AS builder
+# Prisma needs OpenSSL to pick its query engine; bookworm-slim leaves it out.
+RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 
 COPY package*.json ./
@@ -23,6 +25,8 @@ RUN npm run build --workspace=packages/shared \
 
 # Runtime stage
 FROM node:26-bookworm-slim AS runner
+# Prisma needs OpenSSL to pick its query engine; bookworm-slim leaves it out.
+RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 
 ENV NODE_ENV=production

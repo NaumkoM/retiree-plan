@@ -1,5 +1,8 @@
 generator client {
-  provider = "prisma-client-js"
+  provider        = "prisma-client-js"
+  // PrismaService passes a libsql driver adapter; Prisma 6.12 refuses one
+  // unless this preview feature is on, so the API crashed on start.
+  previewFeatures = ["driverAdapters"]
 }
 
 datasource db {
