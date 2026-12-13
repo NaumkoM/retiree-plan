@@ -23,6 +23,7 @@ import { RealEstateModule } from './real-estate/real-estate.module';
 import { GoalsModule } from './goals/goals.module';
 import { ImportModule } from './import/import.module';
 import { DecisionRecordsModule } from './decision-records/decision-records.module';
+import { OwnershipModule } from './ownership/ownership.module';
 import { ScheduleModule } from '@nestjs/schedule';
 
 @Module({
@@ -46,6 +47,7 @@ import { ScheduleModule } from '@nestjs/schedule';
     ConfigModule.forRoot({ isGlobal: true, envFilePath: ['../../.env', '.env'] }),
     ScheduleModule.forRoot(),
     PrismaModule,
+    OwnershipModule,
     DatabaseModule,
     AuthModule,
     HouseholdsModule,
