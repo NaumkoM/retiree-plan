@@ -1060,7 +1060,7 @@ export function DashboardPage() {
       incomeSources: (hh.members ?? []).flatMap(m =>
         (m.incomeSources ?? [])
           .filter(src => !ENGINE_EXCLUDED.has(src.type))
-          .map(src => ({ annualAmount: src.annualAmount, startAge: src.startAge, endAge: src.endAge, indexToInflation: true })),
+          .map(src => ({ type: src.type, annualAmount: src.annualAmount, startAge: src.startAge, endAge: src.endAge, indexToInflation: true })),
       ),
       retirementAge,
       annualExpenses: hh.annualExpenses ?? 60_000,

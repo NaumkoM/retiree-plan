@@ -129,7 +129,7 @@ function GlobalWhatIfController() {
       incomeSources: (hh.members ?? []).flatMap((m: any) =>
         (m.incomeSources ?? [])
           .filter((src: any) => !ENGINE_EXCLUDED.has(src.type))
-          .map((src: any) => ({ annualAmount: src.annualAmount, startAge: src.startAge, endAge: src.endAge, indexToInflation: true })),
+          .map((src: any) => ({ type: src.type, annualAmount: src.annualAmount, startAge: src.startAge, endAge: src.endAge, indexToInflation: true })),
       ),
       retirementAge,
       annualExpenses: hh.annualExpenses ?? 60_000,

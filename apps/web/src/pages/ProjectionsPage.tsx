@@ -228,6 +228,7 @@ export function ProjectionsPage() {
       (m.incomeSources ?? [])
         .filter((src: any) => !ENGINE_EXCLUDED.has(src.type))
         .map((src: any) => ({
+          type: src.type as string | undefined,
           annualAmount: src.annualAmount as number,
           startAge: src.startAge as number | undefined,
           endAge: src.endAge as number | undefined,
