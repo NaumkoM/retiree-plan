@@ -250,6 +250,7 @@ export function EarliestRetirePage() {
             ? Math.min(src.endAge ?? retirementAge, retirementAge)
             : (src.endAge as number | undefined);
           return {
+            type: src.type as string | undefined,
             annualAmount: src.annualAmount as number,
             startAge: src.startAge as number | undefined,
             endAge,
