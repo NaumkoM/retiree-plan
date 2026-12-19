@@ -279,8 +279,9 @@ export interface CashFlowInput {
   /**
    * Annual effective tax rate applied to non-registered account growth.
    * Models ongoing income tax on interest, dividends, and realised gains.
-   * E.g. 0.25 means 25 % of each year's non-reg growth is treated as
-   * taxable income. Default: 0 (no drag — backwards compatible).
+   * E.g. 0.25 means 25 % of each year's non-reg growth is paid as tax out of
+   * the account. It is not added to taxable income as well, so it is charged
+   * once. Default: 0 (no drag — backwards compatible).
    */
   nonRegTaxDragRate?: number;
   /**
@@ -887,7 +888,8 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
 
     // ── Non-registered annual tax drag ────────────────────────────────────────
     // Tax on interest/dividends/realised gains accrued during the year. The drag
-    // is charged against the non-reg balance and added to taxable income below.
+    // is that tax: it comes off the non-reg balance and is not counted again as
+    // taxable income below (doing both charged the same tax twice).
     const nonRegGrowth = nonReg - nonReg / (1 + returnRate); // growth this year
     const nonRegTaxDrag = nonRegGrowth > 0 ? nonRegGrowth * nonRegTaxDragRate : 0;
     if (nonRegTaxDrag > 0) {
@@ -1061,7 +1063,7 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
     // Estimated available cash = gross income − RRSP redirect − TFSA cash cost − tax.
     const knownTaxableIncome = Math.max(
       0,
-      employmentIncome - rrspDeduction + cppIncome + oasBenefitGross + forcedRrspWithdrawal + nonRegTaxDrag - interestDeduction,
+      employmentIncome - rrspDeduction + cppIncome + oasBenefitGross + forcedRrspWithdrawal - interestDeduction,
     );
     let estimatedTaxOnKnown: number;
     if (perMember) {
@@ -1077,8 +1079,7 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
           0,
           (knownOther ?? memberOtherIncome[m.id] ?? 0) +
             memberCpp[m.id] + memberOasGross[m.id] +
-            (forcedRrspWithdrawal - rrspDeduction) * (rs[m.id] ?? 0) +
-            nonRegTaxDrag * (ns[m.id] ?? 0) -
+            (forcedRrspWithdrawal - rrspDeduction) * (rs[m.id] ?? 0) -
             (debt.deductibleByMember[m.id] ?? 0),
         );
         const myAge = memberYears[m.id].age;
@@ -1146,7 +1147,7 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
       // comparison uses the published threshold.
       const taxableIncomeForClawback = Math.max(
         0,
-        employmentIncome + cppIncome + rrspW + nonRegTaxDrag + capitalGain - interestDeduction,
+        employmentIncome + cppIncome + rrspW + capitalGain - interestDeduction,
       );
       const taxableIncomeIn2024Dollars = taxableIncomeForClawback / inflationFactor;
 
@@ -1177,7 +1178,7 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
                 memberCpp[m.id] +
                 memberRrspW -
                 rrspDeduction * rs +
-                (nonRegTaxDrag + capitalGain) * ns -
+                capitalGain * ns -
                 (debt.deductibleByMember[m.id] ?? 0),
               eligiblePension: (memberEligiblePension[m.id] ?? 0) + (my.age >= 65 ? memberRrspW : 0),
               oasGross: memberOasGross[m.id],
@@ -1204,7 +1205,7 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
       // inclusion applied.
       const taxable = Math.max(
         0,
-        employmentIncome - rrspDeduction + cppIncome + oas + rrspW + nonRegTaxDrag + capitalGain - interestDeduction,
+        employmentIncome - rrspDeduction + cppIncome + oas + rrspW + capitalGain - interestDeduction,
       );
 
       // Total gross cash received (for display / charting) — does NOT include the RRSP
