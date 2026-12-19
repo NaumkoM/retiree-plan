@@ -22,6 +22,7 @@ import { HeatmapChart, type HeatmapData } from '../components/charts/HeatmapChar
 import { HistoricalFanChart } from '../components/charts/HistoricalFanChart';
 import { OutcomeGauge } from '../components/charts/OutcomeGauge';
 import { isNonRegistered, totalContribution } from '../utils/accountTypes';
+import { toLiabilityEntries } from '../utils/buildProjectionPayload';
 
 interface Scenario { id: string; name: string; parameters: string; }
 interface HouseholdMember { id: string; dateOfBirth: string; incomeSources?: { annualAmount: number }[]; }
@@ -189,6 +190,7 @@ function MonteCarloTab() {
           inflationRate: params.inflationRate ?? 0.025,
           volatility: params.volatility ?? 0.12,
           numSimulations,
+          liabilities: toLiabilityEntries((household as any).liabilities),
         }),
       });
     },
@@ -912,6 +914,7 @@ function HistoricalScenariosTab() {
           nominalReturnRate: params.expectedReturn ?? 0.06,
           cppStartAge: params.cppStartAge ?? 65,
           oasStartAge: params.oasStartAge ?? 65,
+          liabilities: toLiabilityEntries((household as any).liabilities),
           trials: run.trials,
           equityFraction: run.equityFraction,
           equityAsset: run.equityAsset,

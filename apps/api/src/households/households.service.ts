@@ -37,6 +37,7 @@ export class HouseholdsService {
         members: { include: this.memberInclude },
         accounts: { include: this.accountInclude },
         scenarios: true,
+        liabilities: { orderBy: { createdAt: 'asc' } },
       },
     });
   }
@@ -48,6 +49,7 @@ export class HouseholdsService {
         members: { include: this.memberInclude },
         accounts: { include: this.accountInclude },
         scenarios: true,
+        liabilities: { orderBy: { createdAt: 'asc' } },
       },
     });
     if (!household) throw new NotFoundException('Household not found');

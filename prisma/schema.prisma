@@ -36,6 +36,7 @@ model Household {
   members          HouseholdMember[]
   accounts         Account[]
   realEstateProperties RealEstate[]
+  liabilities      Liability[]
   goals            Goal[]
   scenarios        Scenario[]
   expenses              Expense[]
@@ -174,6 +175,31 @@ model RealEstate {
   household          Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
+}
+
+/// Money the household owes: a mortgage, an investment loan, a line of credit.
+model Liability {
+  id                 String    @id @default(cuid())
+  name               String
+  /// 'MORTGAGE' | 'INVESTMENT_LOAN' | 'LINE_OF_CREDIT' | 'CAR_LOAN' | 'STUDENT_LOAN' | 'CREDIT_CARD' | 'OTHER'
+  liabilityType      String    @default("OTHER")
+  balance            Float
+  /// Annual interest rate as a fraction (0.055 is 5.5%)
+  interestRate       Float     @default(0)
+  /// Total paid per year (principal and interest). Null for an interest-only loan.
+  annualPayment      Float?
+  /// Age of the plan's primary member in which the rest is repaid in full
+  payoffAge          Int?
+  /// Interest is tax-deductible (money borrowed to invest)
+  interestDeductible Boolean   @default(false)
+  /// Member who claims the deductible interest; shared evenly when null
+  memberId           String?
+  householdId        String
+  household          Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  @@index([householdId])
 }
 
 model Scenario {

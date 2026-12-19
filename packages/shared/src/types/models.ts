@@ -18,9 +18,43 @@ export interface Household {
   accounts: Account[];
   scenarios: Scenario[];
   realEstateProperties?: RealEstate[];
+  /** Debts owed by the household: mortgages, loans, lines of credit. */
+  liabilities?: Liability[];
   goals?: Goal[];
   createdAt: string;
   updatedAt: string;
+}
+
+/** Kinds of debt a household can record. */
+export type LiabilityType =
+  | 'MORTGAGE'
+  | 'INVESTMENT_LOAN'
+  | 'LINE_OF_CREDIT'
+  | 'CAR_LOAN'
+  | 'STUDENT_LOAN'
+  | 'CREDIT_CARD'
+  | 'OTHER';
+
+/** A debt owed by the household. */
+export interface Liability {
+  id: string;
+  householdId: string;
+  name: string;
+  liabilityType: LiabilityType | string;
+  /** Amount owed today. */
+  balance: number;
+  /** Annual interest rate as a decimal, e.g. 0.05 for 5%. */
+  interestRate: number;
+  /** Total paid per year. Empty means interest-only. */
+  annualPayment?: number | null;
+  /** Age of the primary member when the rest is repaid in full. */
+  payoffAge?: number | null;
+  /** Interest is tax-deductible (e.g. money borrowed to invest). */
+  interestDeductible: boolean;
+  /** Member who claims the deductible interest. Empty splits it evenly. */
+  memberId?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 /** Represents a member of a household */
@@ -95,6 +129,17 @@ export interface MemberYearBreakdown {
   nonRegWithdrawal: number;
   cashWithdrawal: number;
   tax: number;
+  /** This person's own CPP for the year (when members carry their own ages). */
+  cppIncome?: number;
+  /** This person's own OAS after their own clawback. */
+  oasIncome?: number;
+  /** OAS this person repays because of their own income. */
+  oasClawback?: number;
+  /**
+   * Eligible pension income moved by pension splitting: positive when this
+   * person reports income from their spouse, negative when they give it.
+   */
+  pensionSplit?: number;
 }
 
 /** Represents a planning scenario */
@@ -127,6 +172,14 @@ export interface ProjectionYear {
   netIncome: number;
   expenses: number;
   netCashFlow: number;
+  /** Living spending this year, before debt payments (`expenses` includes them). */
+  livingExpenses?: number;
+  /** Debt payments made this year (principal and interest); included in `expenses`. */
+  debtPayments?: number;
+  /** Interest paid on debts this year. */
+  debtInterest?: number;
+  /** Total still owed on debts at the end of this year; `totalNetWorth` is net of it. */
+  liabilityBalance?: number;
   rrspBalance: number;
   tfsaBalance: number;
   nonRegBalance: number;

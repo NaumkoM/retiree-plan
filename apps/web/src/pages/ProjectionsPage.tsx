@@ -54,6 +54,7 @@ function exportCsv(data: ProjectionYear[]) {
 import type { WaterfallYear } from '../components/charts/WaterfallChart';
 import { calcAge } from '../utils/age';
 import { isNonRegistered, totalContribution } from '../utils/accountTypes';
+import { buildMemberPayload, toLiabilityEntries } from '../utils/buildProjectionPayload';
 
 function WaterfallSection({
   projectionData, nwHistory, memberDob, milestones,
@@ -255,6 +256,8 @@ export function ProjectionsPage() {
         ? expenseItems.reduce((s, e) => s + e.annualAmount, 0)
         : p.annualExpenses ?? 60_000,
       expenseEntries,
+      liabilities: toLiabilityEntries((household as any).liabilities),
+      ...buildMemberPayload(household.members ?? [], member.id),
       inflationRate: p.inflationRate ?? 0.02,
       nominalReturnRate: p.expectedReturnRate ?? 0.06,
       cppStartAge: p.cppStartAge ?? 65, oasStartAge: p.oasStartAge ?? 65,

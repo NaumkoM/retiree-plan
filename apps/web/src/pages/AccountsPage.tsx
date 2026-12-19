@@ -17,6 +17,7 @@ import { calculateContributionRoom } from '@retiree-plan/finance-engine';
 import { useApi } from '../hooks/useApi';
 import { calcAge } from '../utils/age';
 import { AllocationDonut } from '../components/charts/AllocationDonut';
+import { DebtsSection } from '../components/DebtsSection';
 
 const ACCOUNT_TYPES = [
   { value: 'RRSP', label: 'RRSP – Registered Retirement Savings Plan' },
@@ -904,6 +905,8 @@ export function AccountsPage() {
           </CardContent>
         </Card>
       )}
+
+      {household && <DebtsSection householdId={household.id} members={household.members} />}
 
       {/* Contribution Room Tracker */}
       {household && accounts && accounts.length > 0 && (
