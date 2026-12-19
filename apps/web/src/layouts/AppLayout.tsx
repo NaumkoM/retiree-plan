@@ -49,6 +49,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useQuery } from '@tanstack/react-query';
 import { useApi } from '../hooks/useApi';
 import { WhatIfDrawer } from '../components/WhatIfDrawer';
+import { toLiabilityEntries } from '../utils/buildProjectionPayload';
 
 const DRAWER_WIDTH = 260;
 const INSIGHT_COUNT_STORAGE_KEY = 'retiree-plan-insight-count';
@@ -132,6 +133,7 @@ function GlobalWhatIfController() {
       ),
       retirementAge,
       annualExpenses: hh.annualExpenses ?? 60_000,
+      liabilities: toLiabilityEntries(hh.liabilities),
       inflationRate: p.inflationRate ?? 0.02,
       nominalReturnRate: p.expectedReturnRate ?? 0.06,
       cppStartAge: p.cppStartAge ?? 65,

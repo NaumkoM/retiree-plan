@@ -1,5 +1,34 @@
 import { calcAge } from './age';
 
+/** Debt in the shape the projection engine expects (LiabilityEntry). */
+export interface LiabilityPayload {
+  name?: string;
+  balance: number;
+  interestRate: number;
+  annualPayment?: number;
+  payoffAge?: number;
+  interestDeductible?: boolean;
+  memberId?: string;
+}
+
+/**
+ * Maps the household's stored debts to the engine's LiabilityEntry list.
+ * Returns undefined when there are none, so the payload stays unchanged.
+ */
+export function toLiabilityEntries(liabilities: any[] | null | undefined): LiabilityPayload[] | undefined {
+  const list = (liabilities ?? []).filter((l) => l && Number(l.balance) > 0);
+  if (!list.length) return undefined;
+  return list.map((l) => ({
+    name: l.name,
+    balance: Number(l.balance),
+    interestRate: Number(l.interestRate ?? 0),
+    ...(l.annualPayment != null ? { annualPayment: Number(l.annualPayment) } : {}),
+    ...(l.payoffAge != null ? { payoffAge: Number(l.payoffAge) } : {}),
+    ...(l.interestDeductible ? { interestDeductible: true } : {}),
+    ...(l.memberId ? { memberId: l.memberId } : {}),
+  }));
+}
+
 interface Expense {
   annualAmount: number;
   startAge?: number | null;
@@ -65,7 +94,7 @@ function resolveAccountSharesForYear(
  * run a projection directly from household + scenario data.
  */
 export function buildProjectionPayload(
-  household: { members: any[]; accounts: any[] },
+  household: { members: any[]; accounts: any[]; liabilities?: any[] },
   parsedParams: Record<string, any>,
   expenseItems?: Expense[],
 ): object | null {
@@ -205,6 +234,7 @@ export function buildProjectionPayload(
         ? expenseItems.reduce((s, e) => s + e.annualAmount, 0)
         : p.annualExpenses ?? 60_000,
     expenseEntries,
+    liabilities: toLiabilityEntries(household.liabilities),
     inflationRate: p.inflationRate ?? 0.02,
     nominalReturnRate: p.expectedReturnRate ?? 0.06,
     cppStartAge: p.cppStartAge ?? 65,
