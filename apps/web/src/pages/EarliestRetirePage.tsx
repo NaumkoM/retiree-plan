@@ -15,6 +15,7 @@ import { useApi } from '../hooks/useApi';
 import { CashFlowChart } from '../components/charts/CashFlowChart';
 import type { ProjectionYear } from '../components/charts/CashFlowChart';
 import { calcAge } from '../utils/age';
+import { isNonRegistered, totalContribution } from '../utils/accountTypes';
 import { buildMemberPayload, toLiabilityEntries } from '../utils/buildProjectionPayload';
 
 interface Household { id: string; name: string; members: any[]; accounts: any[]; scenarios?: any[]; }
@@ -231,11 +232,11 @@ export function EarliestRetirePage() {
     const accounts: any[] = household.accounts ?? [];
     const rrsp    = accounts.filter((a) => a.type === 'RRSP' || a.type === 'RRIF').reduce((s: number, a) => s + a.balance, 0);
     const tfsa    = accounts.filter((a) => a.type === 'TFSA').reduce((s: number, a) => s + a.balance, 0);
-    const nonReg  = accounts.filter((a) => a.type === 'NON_REG').reduce((s: number, a) => s + a.balance, 0);
+    const nonReg  = accounts.filter((a) => isNonRegistered(a.type)).reduce((s: number, a) => s + a.balance, 0);
     const cashBal = accounts.filter((a) => a.type === 'CASH').reduce((s: number, a) => s + a.balance, 0);
     const rrspRate   = weightedRate(accounts.filter((a) => a.type === 'RRSP' || a.type === 'RRIF'));
     const tfsaRate   = weightedRate(accounts.filter((a) => a.type === 'TFSA'));
-    const nonRegRate = weightedRate(accounts.filter((a) => a.type === 'NON_REG'));
+    const nonRegRate = weightedRate(accounts.filter((a) => isNonRegistered(a.type)));
     const cashRate   = weightedRate(accounts.filter((a) => a.type === 'CASH'));
 
     const ENGINE_EXCLUDED = new Set(['CPP', 'OAS']);
@@ -291,8 +292,8 @@ export function EarliestRetirePage() {
       cppStartAge: Math.max(p.cppStartAge ?? 65, retirementAge),
       oasStartAge: Math.max(p.oasStartAge ?? 65, retirementAge),
       rrspBalance: rrsp, tfsaBalance: tfsa, nonRegBalance: nonReg, cashBalance: cashBal,
-      rrspContribution: accounts.find((a) => a.type === 'RRSP')?.annualContribution ?? 0,
-      tfsaContribution: accounts.find((a) => a.type === 'TFSA')?.annualContribution ?? 0,
+      rrspContribution: totalContribution(accounts, 'RRSP'),
+      tfsaContribution: totalContribution(accounts, 'TFSA'),
       rrifConversionAge: Math.max(p.rrifStartAge ?? 71, retirementAge),
       nonRegTaxDragRate: p.nonRegTaxDragRate ?? 0,
       investSurplus: p.investSurplus ?? false,

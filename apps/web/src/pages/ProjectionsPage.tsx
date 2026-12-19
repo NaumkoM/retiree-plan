@@ -53,6 +53,7 @@ function exportCsv(data: ProjectionYear[]) {
 
 import type { WaterfallYear } from '../components/charts/WaterfallChart';
 import { calcAge } from '../utils/age';
+import { isNonRegistered, totalContribution } from '../utils/accountTypes';
 import { buildMemberPayload, toLiabilityEntries } from '../utils/buildProjectionPayload';
 
 function WaterfallSection({
@@ -203,7 +204,7 @@ export function ProjectionsPage() {
     const currentAge = calcAge(member.dateOfBirth);
     const rrsp    = household.accounts?.filter((a: any) => a.type === 'RRSP' || a.type === 'RRIF').reduce((s: number, a: any) => s + a.balance, 0) ?? 0;
     const tfsa    = household.accounts?.filter((a: any) => a.type === 'TFSA').reduce((s: number, a: any) => s + a.balance, 0) ?? 0;
-    const nonReg  = household.accounts?.filter((a: any) => a.type === 'NON_REG').reduce((s: number, a: any) => s + a.balance, 0) ?? 0;
+    const nonReg  = household.accounts?.filter((a: any) => isNonRegistered(a.type)).reduce((s: number, a: any) => s + a.balance, 0) ?? 0;
     const cashBal = household.accounts?.filter((a: any) => a.type === 'CASH').reduce((s: number, a: any) => s + a.balance, 0) ?? 0;
 
     // Compute weighted-average estimatedReturnRate per account type.
@@ -218,7 +219,7 @@ export function ProjectionsPage() {
     };
     const rrspRate   = weightedRate(household.accounts?.filter((a: any) => a.type === 'RRSP' || a.type === 'RRIF') ?? []);
     const tfsaRate   = weightedRate(household.accounts?.filter((a: any) => a.type === 'TFSA') ?? []);
-    const nonRegRate = weightedRate(household.accounts?.filter((a: any) => a.type === 'NON_REG') ?? []);
+    const nonRegRate = weightedRate(household.accounts?.filter((a: any) => isNonRegistered(a.type)) ?? []);
     const cashRate   = weightedRate(household.accounts?.filter((a: any) => a.type === 'CASH') ?? []);
 
     // Collect income sources from ALL members, excluding CPP/OAS which the engine
@@ -262,8 +263,8 @@ export function ProjectionsPage() {
       cppStartAge: p.cppStartAge ?? 65, oasStartAge: p.oasStartAge ?? 65,
       rrspBalance: rrsp, tfsaBalance: tfsa, nonRegBalance: nonReg,
       cashBalance: cashBal,
-      rrspContribution: household.accounts?.find((a: any) => a.type === 'RRSP')?.annualContribution ?? 0,
-      tfsaContribution: household.accounts?.find((a: any) => a.type === 'TFSA')?.annualContribution ?? 0,
+      rrspContribution: totalContribution(household.accounts, 'RRSP'),
+      tfsaContribution: totalContribution(household.accounts, 'TFSA'),
       rrifConversionAge: p.rrifStartAge ?? 71,
       nonRegTaxDragRate: p.nonRegTaxDragRate ?? 0,
       investSurplus: p.investSurplus ?? false,
