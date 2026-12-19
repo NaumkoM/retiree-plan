@@ -1,7 +1,7 @@
 import type { Province } from '@retiree-plan/shared';
 import type { ProjectionYear } from '@retiree-plan/shared';
 import { RRIF_MINIMUM_WITHDRAWAL, RRSP_2024, TFSA_ANNUAL_LIMIT_2024 } from '@retiree-plan/shared';
-import { calculateTotalTax } from '../tax/canadian-tax.js';
+import { calculateTotalTax, TAX_TABLE_YEAR } from '../tax/canadian-tax.js';
 import { calculateCppBenefit, calculateOasBenefit } from '../benefits/government.js';
 import type { WithdrawalStrategyId, AccountBucket } from '@retiree-plan/shared';
 
@@ -450,6 +450,7 @@ function taxMembersAtSplit(
   people: MemberTaxInput[],
   moved: Record<string, number>,
   inflationFactor: number,
+  taxIndex: number,
 ): { results: MemberTaxResult[]; cost: number } {
   let cost = 0;
   const results = people.map((p) => {
@@ -462,7 +463,7 @@ function taxMembersAtSplit(
         }) * inflationFactor
       : 0;
     const taxable = income + oas;
-    const t = calculateTotalTax(taxable, p.province);
+    const t = calculateTotalTax(taxable, p.province, taxIndex);
     cost += t.totalTax - oas;
     return {
       id: p.id,
@@ -484,13 +485,17 @@ function taxMembersAtSplit(
  * one spouse's eligible pension income to the other, as the T1032 election
  * allows: registered pension income at any age, RRIF and RRSP annuity
  * income from 65.
+ *
+ * `taxIndex` indexes the tax brackets and credits (see calculateTotalTax);
+ * it defaults to `inflationFactor`.
  */
 export function taxMembersWithPensionSplitting(
   people: MemberTaxInput[],
   inflationFactor: number,
+  taxIndex: number = inflationFactor,
 ): MemberTaxResult[] {
   const adults = people.filter((p) => p.adult).sort((a, b) => b.age - a.age).slice(0, 2);
-  const none = taxMembersAtSplit(people, {}, inflationFactor);
+  const none = taxMembersAtSplit(people, {}, inflationFactor, taxIndex);
   if (adults.length < 2) return none.results;
   const [a, b] = adults;
   if (a.eligiblePension <= 0 && b.eligiblePension <= 0) return none.results;
@@ -507,7 +512,7 @@ export function taxMembersWithPensionSplitting(
   const tryFraction = (f: number) => {
     if (f > PENSION_SPLIT_MAX || f < -PENSION_SPLIT_MAX) return;
     if ((f > 0 && a.eligiblePension <= 0) || (f < 0 && b.eligiblePension <= 0)) return;
-    const r = taxMembersAtSplit(people, movesFor(f), inflationFactor);
+    const r = taxMembersAtSplit(people, movesFor(f), inflationFactor, taxIndex);
     if (r.cost < best.cost - 0.5) {
       best = r;
       bestFraction = f;
@@ -781,6 +786,10 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
   const years: ProjectionYear[] = [];
   const currentYear = new Date().getFullYear();
   const members = input.members ?? [];
+  // Tax brackets and credits are indexed to inflation each year. The tables
+  // are for TAX_TABLE_YEAR, so first carry them forward to this year, then
+  // index them with the plan's inflation like every other amount.
+  const taxTableCatchUp = Math.pow(1 + input.inflationRate, Math.max(0, currentYear - TAX_TABLE_YEAR));
 
   const rrifConversionAge = input.rrifConversionAge ?? 71;
   const nonRegTaxDragRate = input.nonRegTaxDragRate ?? 0;
@@ -826,6 +835,7 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
         : resolveReturnRate(age, input.nominalReturnRate, input.glidePathSteps);
 
     const inflationFactor = Math.pow(1 + input.inflationRate, yearIndex);
+    const taxIndex = inflationFactor * taxTableCatchUp;
 
     // ── Contributions (pre-retirement only) ───────────────────────────────────
     const isWorking = age < input.retirementAge;
@@ -1041,10 +1051,10 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
             nonRegTaxDrag * (ns[m.id] ?? 0) -
             (debt.deductibleByMember[m.id] ?? 0),
         );
-        return sum + calculateTotalTax(known, (m.province ?? province) as Province).totalTax;
+        return sum + calculateTotalTax(known, (m.province ?? province) as Province, taxIndex).totalTax;
       }, 0);
     } else {
-      estimatedTaxOnKnown = calculateTotalTax(knownTaxableIncome, province).totalTax;
+      estimatedTaxOnKnown = calculateTotalTax(knownTaxableIncome, province, taxIndex).totalTax;
     }
     // Net spendable cash from known income sources (after tax and redirected amounts).
     // Shortfall = gap between expenses and what income alone can cover; withdrawals make up the rest.
@@ -1138,6 +1148,7 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
             };
           }),
           inflationFactor,
+          taxIndex,
         );
       }
 
@@ -1163,7 +1174,7 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
       // Cash withdrawal is included: it is post-tax savings being spent down.
       const gross = employmentIncome + cppIncome + oas + rrspW + tfsaW + cashW + nonRegW;
 
-      let tax = calculateTotalTax(taxable, input.province);
+      let tax = calculateTotalTax(taxable, input.province, taxIndex);
       let breakdown: ProjectionYear['memberBreakdown'] = undefined;
 
       if (memberTax && memberShares) {
@@ -1220,7 +1231,7 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
               memberNonRegGain -
               (debt.deductibleByMember[m.id] ?? 0),
           );
-          const memberTaxResult = calculateTotalTax(memberTaxable, m.province ?? input.province);
+          const memberTaxResult = calculateTotalTax(memberTaxable, m.province ?? input.province, taxIndex);
           federalApprox += memberTaxResult.federalTax;
           const memberIncome =
             (memberOtherIncome[m.id] ?? 0) +

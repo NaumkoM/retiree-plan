@@ -169,20 +169,36 @@ export function calculateProvincialTax(taxableIncome: number, province: Province
   return Math.max(0, grossTax - basicCredit);
 }
 
+/** Year of the bracket and basic personal amount tables above. */
+export const TAX_TABLE_YEAR = 2024;
+
 /**
  * Calculate combined federal + provincial tax and derived rates.
+ *
+ * `indexFactor` indexes every bracket edge and basic personal amount by the
+ * same factor, the way Canada indexes them to inflation each year. A factor
+ * of 1.1 means a year whose thresholds are 10% higher than the tables above.
+ * Because brackets and credits scale together, this is the same as taxing
+ * `taxableIncome / indexFactor` and scaling the tax back up; rates do not
+ * change.
  */
-export function calculateTotalTax(taxableIncome: number, province: Province): TaxResult {
-  const federalTax = calculateFederalTax(taxableIncome);
-  const provincialTax = calculateProvincialTax(taxableIncome, province);
+export function calculateTotalTax(
+  taxableIncome: number,
+  province: Province,
+  indexFactor: number = 1,
+): TaxResult {
+  const f = Number.isFinite(indexFactor) && indexFactor > 0 ? indexFactor : 1;
+  const income = taxableIncome / f;
+  const federalTax = calculateFederalTax(income) * f;
+  const provincialTax = calculateProvincialTax(income, province) * f;
   const totalTax = federalTax + provincialTax;
   const effectiveRate = taxableIncome > 0 ? totalTax / taxableIncome : 0;
 
-  // Find marginal rate (combined)
+  // Find marginal rate (combined), in table dollars so it is the same rate.
   const delta = 1;
-  const taxOnExtra = calculateFederalTax(taxableIncome + delta) +
-    calculateProvincialTax(taxableIncome + delta, province);
-  const marginalRate = taxOnExtra - totalTax;
+  const taxOnExtra = calculateFederalTax(income + delta) +
+    calculateProvincialTax(income + delta, province);
+  const marginalRate = taxOnExtra - (federalTax + provincialTax) / f;
 
   return {
     federalTax: Math.round(federalTax * 100) / 100,
