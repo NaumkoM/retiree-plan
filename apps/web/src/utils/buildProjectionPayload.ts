@@ -1,6 +1,73 @@
 import { calcAge } from './age';
 import { isNonRegistered, totalContribution } from './accountTypes';
 
+const ENGINE_EXCLUDED_INCOME = new Set(['CPP', 'OAS']);
+
+/**
+ * Per-person fields for the projection: each member's own age, retirement
+ * age and CPP estimate, and their income sources. With these the engine pays
+ * CPP and OAS to each adult at their own age, taxes each person on their own
+ * income, and splits pension income between spouses.
+ *
+ * The primary member's retirement age is left to the scenario, so a page
+ * that varies retirementAge (Earliest Retirement) still drives it.
+ */
+export function buildMemberPayload(members: any[], primaryMemberId?: string) {
+  const list = (members ?? []).filter((m: any) => m?.id);
+  if (!list.length) return {};
+  return {
+    members: list.map((m: any) => ({
+      id: m.id,
+      name: m.name,
+      province: m.province,
+      ...(m.dateOfBirth ? { currentAge: calcAge(m.dateOfBirth) } : {}),
+      ...(m.id !== primaryMemberId && m.retirementAge != null ? { retirementAge: m.retirementAge } : {}),
+      ...(m.cppExpectedBenefit != null && m.cppExpectedBenefit > 0 ? { cppMonthlyAt65: m.cppExpectedBenefit } : {}),
+    })),
+    memberIncomeSources: list.flatMap((m: any) =>
+      (m.incomeSources ?? [])
+        .filter((src: any) => !ENGINE_EXCLUDED_INCOME.has(src.type))
+        .map((src: any) => ({
+          memberId: m.id,
+          type: src.type as string | undefined,
+          annualAmount: src.annualAmount as number,
+          startAge: src.startAge as number | undefined,
+          endAge: src.endAge as number | undefined,
+          indexToInflation: src.indexToInflation !== false,
+        })),
+    ),
+  };
+}
+
+/** Debt in the shape the projection engine expects (LiabilityEntry). */
+export interface LiabilityPayload {
+  name?: string;
+  balance: number;
+  interestRate: number;
+  annualPayment?: number;
+  payoffAge?: number;
+  interestDeductible?: boolean;
+  memberId?: string;
+}
+
+/**
+ * Maps the household's stored debts to the engine's LiabilityEntry list.
+ * Returns undefined when there are none, so the payload stays unchanged.
+ */
+export function toLiabilityEntries(liabilities: any[] | null | undefined): LiabilityPayload[] | undefined {
+  const list = (liabilities ?? []).filter((l) => l && Number(l.balance) > 0);
+  if (!list.length) return undefined;
+  return list.map((l) => ({
+    name: l.name,
+    balance: Number(l.balance),
+    interestRate: Number(l.interestRate ?? 0),
+    ...(l.annualPayment != null ? { annualPayment: Number(l.annualPayment) } : {}),
+    ...(l.payoffAge != null ? { payoffAge: Number(l.payoffAge) } : {}),
+    ...(l.interestDeductible ? { interestDeductible: true } : {}),
+    ...(l.memberId ? { memberId: l.memberId } : {}),
+  }));
+}
+
 interface Expense {
   annualAmount: number;
   startAge?: number | null;
@@ -66,7 +133,7 @@ function resolveAccountSharesForYear(
  * run a projection directly from household + scenario data.
  */
 export function buildProjectionPayload(
-  household: { members: any[]; accounts: any[] },
+  household: { members: any[]; accounts: any[]; liabilities?: any[] },
   parsedParams: Record<string, any>,
   expenseItems?: Expense[],
 ): object | null {
@@ -111,18 +178,7 @@ export function buildProjectionPayload(
     (m.incomeSources ?? [])
       .filter((src: any) => !ENGINE_EXCLUDED.has(src.type))
       .map((src: any) => ({
-        annualAmount: src.annualAmount as number,
-        startAge: src.startAge as number | undefined,
-        endAge: src.endAge as number | undefined,
-        indexToInflation: src.indexToInflation !== false,
-      })),
-  );
-
-  const memberIncomeSources = members.flatMap((m: any) =>
-    (m.incomeSources ?? [])
-      .filter((src: any) => !ENGINE_EXCLUDED.has(src.type))
-      .map((src: any) => ({
-        memberId: m.id,
+        type: src.type as string | undefined,
         annualAmount: src.annualAmount as number,
         startAge: src.startAge as number | undefined,
         endAge: src.endAge as number | undefined,
@@ -195,8 +251,7 @@ export function buildProjectionPayload(
     province: primaryMember.province ?? 'ON',
     employmentIncome: 0,
     incomeSources,
-    members: members.map((m: any) => ({ id: m.id, name: m.name, province: m.province })),
-    memberIncomeSources,
+    ...buildMemberPayload(members, primaryMember.id),
     memberTypeShareTimeline,
     retirementAge: p.retirementAge ?? 65,
     annualExpenses:
@@ -204,6 +259,7 @@ export function buildProjectionPayload(
         ? expenseItems.reduce((s, e) => s + e.annualAmount, 0)
         : p.annualExpenses ?? 60_000,
     expenseEntries,
+    liabilities: toLiabilityEntries(household.liabilities),
     inflationRate: p.inflationRate ?? 0.02,
     nominalReturnRate: p.expectedReturnRate ?? 0.06,
     cppStartAge: p.cppStartAge ?? 65,

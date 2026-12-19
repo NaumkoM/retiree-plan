@@ -4,6 +4,11 @@ export interface CppBenefitInput {
   startAge: number;
   /** Fraction of max benefit earned (0-1). Default 1.0 (maximum). */
   benefitFraction?: number;
+  /**
+   * The person's own estimate of their monthly CPP at 65, in today's dollars
+   * (from My Service Canada). Used instead of `benefitFraction` when given.
+   */
+  monthlyAt65?: number;
 }
 
 export interface OasBenefitInput {
@@ -20,8 +25,11 @@ export interface OasBenefitInput {
  * Deferred: increased by 0.7%/month after 65.
  */
 export function calculateCppBenefit(input: CppBenefitInput): number {
-  const { startAge, benefitFraction = 1.0 } = input;
-  const maxAnnual = CPP_2024.maxMonthlyBenefitAt65 * 12;
+  const { startAge, benefitFraction = 1.0, monthlyAt65 } = input;
+  const annualAt65 =
+    monthlyAt65 != null && Number.isFinite(monthlyAt65) && monthlyAt65 >= 0
+      ? monthlyAt65 * 12
+      : CPP_2024.maxMonthlyBenefitAt65 * 12 * benefitFraction;
   const monthsFromSixtyFive = (startAge - 65) * 12;
 
   let adjustmentFactor: number;
@@ -33,7 +41,7 @@ export function calculateCppBenefit(input: CppBenefitInput): number {
     adjustmentFactor = 1 + monthsFromSixtyFive * CPP_2024.deferralIncreasePerMonth;
   }
 
-  return Math.round(maxAnnual * benefitFraction * adjustmentFactor * 100) / 100;
+  return Math.round(annualAt65 * adjustmentFactor * 100) / 100;
 }
 
 /**

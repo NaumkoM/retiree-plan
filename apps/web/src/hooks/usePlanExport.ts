@@ -1,6 +1,7 @@
 import { useState, useMemo, useEffect, useCallback } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useApi } from './useApi';
+import { buildMemberPayload, toLiabilityEntries } from '../utils/buildProjectionPayload';
 import type {
   RetirementPlanData,
   PdfProjectionRow,
@@ -81,6 +82,7 @@ export function usePlanExport(): {
         (m.incomeSources ?? [])
           .filter((src: any) => !ENGINE_EXCLUDED.has(src.type))
           .map((src: any) => ({
+            type: src.type as string | undefined,
             annualAmount: src.annualAmount as number,
             startAge: src.startAge as number | undefined,
             endAge: src.endAge as number | undefined,
@@ -128,6 +130,8 @@ export function usePlanExport(): {
             retirementAge: p.retirementAge ?? 65,
             annualExpenses: totalExpenses,
             ...(expenseEntries ? { expenseEntries } : {}),
+            liabilities: toLiabilityEntries(hh.liabilities),
+            ...buildMemberPayload(hh.members ?? [], primaryMember.id),
             inflationRate: p.inflationRate ?? 0.02,
             nominalReturnRate: p.expectedReturnRate ?? 0.06,
             cppStartAge: p.cppStartAge ?? 65,

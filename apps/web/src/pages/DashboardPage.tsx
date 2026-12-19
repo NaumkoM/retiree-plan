@@ -30,6 +30,7 @@ import { AssumptionsAuditDialog } from '../components/AssumptionsAuditDialog';
 import { DecisionReviewCard } from '../components/dashboard/DecisionReviewCard';
 import { useApi } from '../hooks/useApi';
 import { isNonRegistered, totalContribution } from '../utils/accountTypes';
+import { buildMemberPayload, toLiabilityEntries } from '../utils/buildProjectionPayload';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -1060,10 +1061,12 @@ export function DashboardPage() {
       incomeSources: (hh.members ?? []).flatMap(m =>
         (m.incomeSources ?? [])
           .filter(src => !ENGINE_EXCLUDED.has(src.type))
-          .map(src => ({ annualAmount: src.annualAmount, startAge: src.startAge, endAge: src.endAge, indexToInflation: true })),
+          .map(src => ({ type: src.type, annualAmount: src.annualAmount, startAge: src.startAge, endAge: src.endAge, indexToInflation: true })),
       ),
       retirementAge,
       annualExpenses: hh.annualExpenses ?? 60_000,
+      liabilities: toLiabilityEntries((hh as any).liabilities),
+      ...buildMemberPayload(hh.members ?? [], primaryMember?.id),
       inflationRate:       p.inflationRate       ?? 0.02,
       nominalReturnRate:   p.expectedReturnRate  ?? 0.06,
       cppStartAge,

@@ -1,6 +1,6 @@
 import type { MonteCarloResult } from '@retiree-plan/shared';
 import { DEFAULT_MONTE_CARLO_TRIALS } from '@retiree-plan/shared';
-import { runCashFlowProjection, type CashFlowInput } from '../projection/cash-flow.js';
+import { firstShortfallYearIndex, runCashFlowProjection, type CashFlowInput } from '../projection/cash-flow.js';
 
 export interface MonteCarloInput extends CashFlowInput {
   /** Number of simulation trials */
@@ -71,8 +71,8 @@ export function runMonteCarloSimulation(input: MonteCarloInput): MonteCarloResul
       allTrialNetWorth[t][y] = projection[y].totalNetWorth;
     }
 
-    // Success = net worth never goes negative
-    const depleted = projection.some((yr) => yr.totalNetWorth < 0);
+    // Success = savings cover spending and tax in every retirement year
+    const depleted = firstShortfallYearIndex(projection, input.retirementAge) !== -1;
     if (!depleted) successCount++;
   }
 

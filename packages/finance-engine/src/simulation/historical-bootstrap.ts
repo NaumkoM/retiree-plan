@@ -1,4 +1,4 @@
-import { runCashFlowProjection, type CashFlowInput } from '../projection/cash-flow.js';
+import { firstShortfallYearIndex, runCashFlowProjection, type CashFlowInput } from '../projection/cash-flow.js';
 
 export interface HistoricalBootstrapInput extends CashFlowInput {
   /** Historical annual return series for each asset class (blended before passing, or pass raw) */
@@ -74,6 +74,7 @@ export function runHistoricalBootstrapSimulation(
 
   // Collect per-trial net-worth paths
   const trialPaths: number[][] = [];
+  const shortfallIndexes: number[] = [];
   let successCount = 0;
 
   for (let t = 0; t < trials; t++) {
@@ -89,8 +90,10 @@ export function runHistoricalBootstrapSimulation(
     const path = projection.map((yr) => yr.totalNetWorth);
     trialPaths.push(path);
 
-    const depleted = projection.some((yr) => yr.totalNetWorth < 0);
-    if (!depleted) successCount++;
+    // Success = savings cover spending and tax in every retirement year
+    const shortfallIdx = firstShortfallYearIndex(projection, input.retirementAge);
+    shortfallIndexes.push(shortfallIdx);
+    if (shortfallIdx === -1) successCount++;
   }
 
   // --- Percentiles by year ---
@@ -119,24 +122,24 @@ export function runHistoricalBootstrapSimulation(
 
   const lateDepletionThreshold = Math.floor(numYears * 0.75);
 
-  for (const path of trialPaths) {
+  trialPaths.forEach((path, t) => {
     const finalNW = path[path.length - 1];
-    if (finalNW >= 1.5 * initialNetWorth) {
+    const depletionIdx = shortfallIndexes[t];
+    if (depletionIdx === -1 && finalNW >= 1.5 * initialNetWorth) {
       largeSurplus++;
-    } else if (finalNW >= 0.05 * initialNetWorth) {
+    } else if (depletionIdx === -1 && finalNW >= 0.05 * initialNetWorth) {
       comfortable++;
-    } else if (finalNW >= 0) {
+    } else if (depletionIdx === -1) {
       barelyMadeIt++;
     } else {
-      // Find depletion year
-      const depletionIdx = path.findIndex((v) => v < 0);
+      // Ran short: late (last 25% of years) or in the middle
       if (depletionIdx >= lateDepletionThreshold) {
         almostMadeIt++;
       } else {
         failedInMiddle++;
       }
     }
-  }
+  });
 
   const pct = (n: number) => Math.round((n / trials) * 10000) / 100;
 
