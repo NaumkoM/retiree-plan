@@ -10,6 +10,87 @@ export interface TaxBracket {
   rate: number;
 }
 
+/**
+ * Who is being taxed, for the credits that depend on it. Leave it out to get
+ * only the basic personal amount, as before.
+ */
+export interface TaxCreditInput {
+  /** Age at the end of the year. The age amount applies from 65. */
+  age?: number;
+  /**
+   * Eligible pension income for the pension income amount: registered
+   * pension and annuity income at any age, RRIF income from 65, including
+   * any pension income split to this person.
+   */
+  eligiblePensionIncome?: number;
+}
+
+/** Age amount and pension income amount for one jurisdiction. */
+export interface SeniorCreditTable {
+  /** Age amount before it is reduced for income. */
+  ageAmount: number;
+  /** Net income above which the age amount is reduced. */
+  ageThreshold: number;
+  /** Most eligible pension income the pension income amount covers. */
+  pensionAmount: number;
+  /** Extra age amount for 65 and over that is not reduced for income. */
+  ageSupplement?: number;
+}
+
+/** The age amount falls by 15% of net income above the threshold, everywhere. */
+export const AGE_AMOUNT_REDUCTION_RATE = 0.15;
+
+/** Federal age and pension income amounts, 2024. */
+export const FEDERAL_SENIOR_CREDITS_2024: SeniorCreditTable = {
+  ageAmount: 8_790,
+  ageThreshold: 44_325,
+  pensionAmount: 2_000,
+};
+
+/**
+ * Provincial and territorial age and pension income amounts, 2024. Quebec
+ * has its own system (a combined age, living-alone and retirement income
+ * amount based on family income) and is left out. Nova Scotia's extra age
+ * amount for low incomes is left out; Saskatchewan's senior supplement,
+ * which is not reduced for income, is included.
+ */
+export const PROVINCIAL_SENIOR_CREDITS_2024: Record<Province, SeniorCreditTable | null> = {
+  AB: { ageAmount: 6_099, ageThreshold: 45_400, pensionAmount: 1_685 },
+  BC: { ageAmount: 5_641, ageThreshold: 41_993, pensionAmount: 1_000 },
+  MB: { ageAmount: 3_728, ageThreshold: 27_749, pensionAmount: 1_000 },
+  NB: { ageAmount: 5_878, ageThreshold: 43_763, pensionAmount: 1_000 },
+  NL: { ageAmount: 6_905, ageThreshold: 37_842, pensionAmount: 1_000 },
+  NS: { ageAmount: 4_141, ageThreshold: 30_828, pensionAmount: 1_173 },
+  NT: { ageAmount: 8_498, ageThreshold: 44_325, pensionAmount: 1_000 },
+  NU: { ageAmount: 11_980, ageThreshold: 44_325, pensionAmount: 2_000 },
+  ON: { ageAmount: 6_054, ageThreshold: 45_068, pensionAmount: 1_714 },
+  PE: { ageAmount: 5_595, ageThreshold: 33_740, pensionAmount: 1_000 },
+  QC: null,
+  SK: { ageAmount: 5_633, ageThreshold: 41_933, pensionAmount: 1_000, ageSupplement: 1_487 },
+  YT: { ageAmount: 8_790, ageThreshold: 44_325, pensionAmount: 2_000 },
+};
+
+/**
+ * The age and pension income amounts this person can claim, before they are
+ * turned into a credit at the lowest rate. Net income is taken to be the
+ * same as taxable income.
+ */
+export function seniorCreditAmount(
+  table: SeniorCreditTable | null | undefined,
+  netIncome: number,
+  credits: TaxCreditInput | undefined,
+): number {
+  if (!table || !credits) return 0;
+  let amount = 0;
+  if (credits.age != null && credits.age >= 65) {
+    const reduction = Math.max(0, netIncome - table.ageThreshold) * AGE_AMOUNT_REDUCTION_RATE;
+    amount += Math.max(0, table.ageAmount - reduction) + (table.ageSupplement ?? 0);
+  }
+  const pension = credits.eligiblePensionIncome ?? 0;
+  if (pension > 0) amount += Math.min(pension, table.pensionAmount);
+  return amount;
+}
+
 export interface TaxResult {
   federalTax: number;
   provincialTax: number;
@@ -42,10 +123,12 @@ export function calculateBracketTax(income: number, brackets: readonly TaxBracke
 export function calculateFederalTax(
   taxableIncome: number,
   basicPersonalAmount: number = FEDERAL_BASIC_PERSONAL_AMOUNT_2024,
+  credits?: TaxCreditInput,
 ): number {
   const grossTax = calculateBracketTax(taxableIncome, FEDERAL_TAX_BRACKETS_2024);
-  const basicPersonalCredit = basicPersonalAmount * 0.15;
-  return Math.max(0, grossTax - basicPersonalCredit);
+  const creditAmount =
+    basicPersonalAmount + seniorCreditAmount(FEDERAL_SENIOR_CREDITS_2024, taxableIncome, credits);
+  return Math.max(0, grossTax - creditAmount * 0.15);
 }
 
 /**
@@ -160,13 +243,18 @@ const PROVINCIAL_BASIC_PERSONAL: Record<Province, number> = {
 /**
  * Calculate provincial income tax for all 13 provinces/territories.
  */
-export function calculateProvincialTax(taxableIncome: number, province: Province): number {
+export function calculateProvincialTax(
+  taxableIncome: number,
+  province: Province,
+  credits?: TaxCreditInput,
+): number {
   const brackets = PROVINCIAL_BRACKETS[province];
   const basicPersonal = PROVINCIAL_BASIC_PERSONAL[province];
   const grossTax = calculateBracketTax(taxableIncome, brackets);
   const lowestRate = brackets[0]?.rate ?? 0.0505;
-  const basicCredit = basicPersonal * lowestRate;
-  return Math.max(0, grossTax - basicCredit);
+  const creditAmount =
+    basicPersonal + seniorCreditAmount(PROVINCIAL_SENIOR_CREDITS_2024[province], taxableIncome, credits);
+  return Math.max(0, grossTax - creditAmount * lowestRate);
 }
 
 /** Year of the bracket and basic personal amount tables above. */
@@ -181,23 +269,33 @@ export const TAX_TABLE_YEAR = 2024;
  * Because brackets and credits scale together, this is the same as taxing
  * `taxableIncome / indexFactor` and scaling the tax back up; rates do not
  * change.
+ *
+ * `credits` adds the age amount (65 and over, reduced for income) and the
+ * pension income amount, federally and in every province but Quebec. Its
+ * amounts are in the same dollars as `taxableIncome` and are indexed the same
+ * way.
  */
 export function calculateTotalTax(
   taxableIncome: number,
   province: Province,
   indexFactor: number = 1,
+  credits?: TaxCreditInput,
 ): TaxResult {
   const f = Number.isFinite(indexFactor) && indexFactor > 0 ? indexFactor : 1;
   const income = taxableIncome / f;
-  const federalTax = calculateFederalTax(income) * f;
-  const provincialTax = calculateProvincialTax(income, province) * f;
+  const tableCredits: TaxCreditInput | undefined = credits && {
+    age: credits.age,
+    eligiblePensionIncome: (credits.eligiblePensionIncome ?? 0) / f,
+  };
+  const federalTax = calculateFederalTax(income, undefined, tableCredits) * f;
+  const provincialTax = calculateProvincialTax(income, province, tableCredits) * f;
   const totalTax = federalTax + provincialTax;
   const effectiveRate = taxableIncome > 0 ? totalTax / taxableIncome : 0;
 
   // Find marginal rate (combined), in table dollars so it is the same rate.
   const delta = 1;
-  const taxOnExtra = calculateFederalTax(income + delta) +
-    calculateProvincialTax(income + delta, province);
+  const taxOnExtra = calculateFederalTax(income + delta, undefined, tableCredits) +
+    calculateProvincialTax(income + delta, province, tableCredits);
   const marginalRate = taxOnExtra - (federalTax + provincialTax) / f;
 
   return {
