@@ -416,6 +416,23 @@ function resolveMemberIncomeByOwnAge(
   return { income, eligiblePension };
 }
 
+/**
+ * Eligible pension income from a list of income sources that are already
+ * active this year: pension and annuity income at any age, RRIF income from
+ * 65.
+ */
+function eligiblePensionFrom(
+  sources: { type?: string; amount: number }[],
+  age: number,
+): number {
+  let total = 0;
+  for (const s of sources) {
+    const type = normalizeIncomeType(s.type);
+    if (PENSION_INCOME_TYPES.has(type) || (RRIF_INCOME_TYPES.has(type) && age >= 65)) total += s.amount;
+  }
+  return total;
+}
+
 /** Share of the most a member can move to a spouse by pension splitting. */
 export const PENSION_SPLIT_MAX = 0.5;
 
@@ -463,7 +480,10 @@ function taxMembersAtSplit(
         }) * inflationFactor
       : 0;
     const taxable = income + oas;
-    const t = calculateTotalTax(taxable, p.province, taxIndex);
+    const t = calculateTotalTax(taxable, p.province, taxIndex, {
+      age: p.age,
+      eligiblePensionIncome: Math.max(0, p.eligiblePension + (moved[p.id] ?? 0)),
+    });
     cost += t.totalTax - oas;
     return {
       id: p.id,
@@ -876,20 +896,22 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
 
     // ── Income ────────────────────────────────────────────────────────────────
     let employmentIncome: number;
+    // Eligible pension income among the household's income sources, for the
+    // pension income amount when the household is taxed as one person.
+    let householdEligiblePension = 0;
     if (input.incomeSources && input.incomeSources.length > 0) {
-      employmentIncome = input.incomeSources
+      const active = input.incomeSources
         .filter((src) => {
           const start = src.startAge ?? 0;
           const end = incomeSourceEndAge(src, input.retirementAge, input.endAge);
           return age >= start && age <= end;
         })
-        .reduce((sum, src) => {
-          const amount =
-            src.indexToInflation !== false
-              ? src.annualAmount * inflationFactor
-              : src.annualAmount;
-          return sum + amount;
-        }, 0);
+        .map((src) => ({
+          type: src.type,
+          amount: src.indexToInflation !== false ? src.annualAmount * inflationFactor : src.annualAmount,
+        }));
+      employmentIncome = active.reduce((sum, src) => sum + src.amount, 0);
+      householdEligiblePension = eligiblePensionFrom(active, age);
     } else {
       employmentIncome = isWorking ? input.employmentIncome * inflationFactor : 0;
     }
@@ -923,6 +945,14 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
         input.retirementAge,
         input.endAge,
       );
+      for (const m of members) memberEligiblePension[m.id] = 0;
+      for (const src of input.memberIncomeSources ?? []) {
+        const start = src.startAge ?? 0;
+        const end = incomeSourceEndAge(src, input.retirementAge, input.endAge);
+        if (age < start || age > end || memberEligiblePension[src.memberId] == null) continue;
+        const amount = src.indexToInflation !== false ? src.annualAmount * inflationFactor : src.annualAmount;
+        memberEligiblePension[src.memberId] += eligiblePensionFrom([{ type: src.type, amount }], age);
+      }
     }
 
     // ── CPP ───────────────────────────────────────────────────────────────────
@@ -1051,10 +1081,18 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
             nonRegTaxDrag * (ns[m.id] ?? 0) -
             (debt.deductibleByMember[m.id] ?? 0),
         );
-        return sum + calculateTotalTax(known, (m.province ?? province) as Province, taxIndex).totalTax;
+        const myAge = memberYears[m.id].age;
+        return sum + calculateTotalTax(known, (m.province ?? province) as Province, taxIndex, {
+          age: myAge,
+          eligiblePensionIncome:
+            (memberEligiblePension[m.id] ?? 0) + (myAge >= 65 ? forcedRrspWithdrawal * (rs[m.id] ?? 0) : 0),
+        }).totalTax;
       }, 0);
     } else {
-      estimatedTaxOnKnown = calculateTotalTax(knownTaxableIncome, province, taxIndex).totalTax;
+      estimatedTaxOnKnown = calculateTotalTax(knownTaxableIncome, province, taxIndex, {
+        age,
+        eligiblePensionIncome: householdEligiblePension + (age >= 65 ? forcedRrspWithdrawal : 0),
+      }).totalTax;
     }
     // Net spendable cash from known income sources (after tax and redirected amounts).
     // Shortfall = gap between expenses and what income alone can cover; withdrawals make up the rest.
@@ -1174,7 +1212,10 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
       // Cash withdrawal is included: it is post-tax savings being spent down.
       const gross = employmentIncome + cppIncome + oas + rrspW + tfsaW + cashW + nonRegW;
 
-      let tax = calculateTotalTax(taxable, input.province, taxIndex);
+      let tax = calculateTotalTax(taxable, input.province, taxIndex, {
+        age,
+        eligiblePensionIncome: householdEligiblePension + (age >= 65 ? rrspW : 0),
+      });
       let breakdown: ProjectionYear['memberBreakdown'] = undefined;
 
       if (memberTax && memberShares) {
@@ -1231,7 +1272,10 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
               memberNonRegGain -
               (debt.deductibleByMember[m.id] ?? 0),
           );
-          const memberTaxResult = calculateTotalTax(memberTaxable, m.province ?? input.province, taxIndex);
+          const memberTaxResult = calculateTotalTax(memberTaxable, m.province ?? input.province, taxIndex, {
+            age,
+            eligiblePensionIncome: (memberEligiblePension[m.id] ?? 0) + (age >= 65 ? memberRrspW : 0),
+          });
           federalApprox += memberTaxResult.federalTax;
           const memberIncome =
             (memberOtherIncome[m.id] ?? 0) +
