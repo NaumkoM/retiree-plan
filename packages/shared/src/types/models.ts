@@ -129,6 +129,17 @@ export interface MemberYearBreakdown {
   nonRegWithdrawal: number;
   cashWithdrawal: number;
   tax: number;
+  /** This person's own CPP for the year (when members carry their own ages). */
+  cppIncome?: number;
+  /** This person's own OAS after their own clawback. */
+  oasIncome?: number;
+  /** OAS this person repays because of their own income. */
+  oasClawback?: number;
+  /**
+   * Eligible pension income moved by pension splitting: positive when this
+   * person reports income from their spouse, negative when they give it.
+   */
+  pensionSplit?: number;
 }
 
 /** Represents a planning scenario */

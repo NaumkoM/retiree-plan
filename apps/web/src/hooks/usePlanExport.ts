@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect, useCallback } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useApi } from './useApi';
-import { toLiabilityEntries } from '../utils/buildProjectionPayload';
+import { buildMemberPayload, toLiabilityEntries } from '../utils/buildProjectionPayload';
 import type {
   RetirementPlanData,
   PdfProjectionRow,
@@ -130,6 +130,7 @@ export function usePlanExport(): {
             annualExpenses: totalExpenses,
             ...(expenseEntries ? { expenseEntries } : {}),
             liabilities: toLiabilityEntries(hh.liabilities),
+            ...buildMemberPayload(hh.members ?? [], primaryMember.id),
             inflationRate: p.inflationRate ?? 0.02,
             nominalReturnRate: p.expectedReturnRate ?? 0.06,
             cppStartAge: p.cppStartAge ?? 65,
