@@ -29,6 +29,7 @@ import { ReadinessGauge } from '../components/charts/ReadinessGauge';
 import { AssumptionsAuditDialog } from '../components/AssumptionsAuditDialog';
 import { DecisionReviewCard } from '../components/dashboard/DecisionReviewCard';
 import { useApi } from '../hooks/useApi';
+import { toLiabilityEntries } from '../utils/buildProjectionPayload';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -1063,6 +1064,7 @@ export function DashboardPage() {
       ),
       retirementAge,
       annualExpenses: hh.annualExpenses ?? 60_000,
+      liabilities: toLiabilityEntries((hh as any).liabilities),
       inflationRate:       p.inflationRate       ?? 0.02,
       nominalReturnRate:   p.expectedReturnRate  ?? 0.06,
       cppStartAge,

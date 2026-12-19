@@ -20,6 +20,7 @@ import { DatabaseModule } from './database/database.module';
 import { HealthController } from './health.controller';
 import { BrokerageModule } from './brokerage/brokerage.module';
 import { RealEstateModule } from './real-estate/real-estate.module';
+import { LiabilitiesModule } from './liabilities/liabilities.module';
 import { GoalsModule } from './goals/goals.module';
 import { ImportModule } from './import/import.module';
 import { DecisionRecordsModule } from './decision-records/decision-records.module';
@@ -63,6 +64,7 @@ import { ScheduleModule } from '@nestjs/schedule';
     AiModule,
     BrokerageModule,
     RealEstateModule,
+    LiabilitiesModule,
     GoalsModule,
     ImportModule,
     DecisionRecordsModule,

@@ -15,6 +15,7 @@ import { useApi } from '../hooks/useApi';
 import { CashFlowChart } from '../components/charts/CashFlowChart';
 import type { ProjectionYear } from '../components/charts/CashFlowChart';
 import { calcAge } from '../utils/age';
+import { toLiabilityEntries } from '../utils/buildProjectionPayload';
 
 interface Household { id: string; name: string; members: any[]; accounts: any[]; scenarios?: any[]; }
 interface Scenario { id: string; name: string; parameters: string; }
@@ -283,6 +284,7 @@ export function EarliestRetirePage() {
       retirementAge,
       annualExpenses: totalExpenses,
       ...(expenseEntries ? { expenseEntries } : {}),
+      liabilities: toLiabilityEntries((household as any).liabilities),
       inflationRate: p.inflationRate ?? 0.02,
       nominalReturnRate: p.expectedReturnRate ?? 0.06,
       cppStartAge: Math.max(p.cppStartAge ?? 65, retirementAge),

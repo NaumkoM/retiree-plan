@@ -43,6 +43,110 @@ export interface ExpenseEntry {
   indexToInflation?: boolean;
 }
 
+/**
+ * Money the household owes: a mortgage, an investment loan, a line of credit.
+ * Amounts are nominal (not indexed to inflation). Each year interest is added
+ * to the balance and the payment comes off it; payments are paid out of the
+ * year's cash flow like any other spending.
+ */
+export interface LiabilityEntry {
+  /** Label for display only. */
+  name?: string;
+  /** Amount owed today. */
+  balance: number;
+  /** Annual interest rate (decimal, e.g. 0.055). */
+  interestRate: number;
+  /**
+   * Total paid per year (principal and interest). Omit for an interest-only
+   * loan, such as many investment loans and lines of credit: only the
+   * interest is paid until `payoffAge`.
+   */
+  annualPayment?: number;
+  /**
+   * Age (of the projection's primary member) in which whatever is still owed
+   * is repaid in full. Omit to keep paying `annualPayment` until the balance
+   * reaches zero, or, for an interest-only loan, to carry it to the end.
+   */
+  payoffAge?: number;
+  /**
+   * True when the interest is tax-deductible, such as money borrowed to
+   * invest in a non-registered account. The interest paid then reduces
+   * taxable income (and net income for the OAS clawback).
+   */
+  interestDeductible?: boolean;
+  /**
+   * Member who claims the deductible interest. When omitted it is shared
+   * evenly between the members.
+   */
+  memberId?: string;
+}
+
+interface LiabilityYear {
+  payments: number;
+  interest: number;
+  deductibleInterest: number;
+  deductibleByMember: Record<string, number>;
+  balance: number;
+}
+
+/**
+ * Advance every liability by one year: add the year's interest, take off the
+ * payment, and repay what is left at `payoffAge`. Mutates `balances`.
+ */
+export function stepLiabilities(
+  liabilities: LiabilityEntry[],
+  balances: number[],
+  age: number,
+  memberIds: string[],
+): LiabilityYear {
+  let payments = 0;
+  let interestTotal = 0;
+  let deductibleInterest = 0;
+  const deductibleByMember: Record<string, number> = Object.fromEntries(memberIds.map((id) => [id, 0]));
+
+  liabilities.forEach((debt, i) => {
+    const balance = balances[i];
+    if (!(balance > 0)) {
+      balances[i] = 0;
+      return;
+    }
+    const interest = balance * Math.max(0, debt.interestRate ?? 0);
+    const owed = balance + interest;
+    let payment: number;
+    if (debt.payoffAge != null && age >= debt.payoffAge) {
+      payment = owed;
+    } else if (debt.annualPayment != null) {
+      payment = Math.min(Math.max(0, debt.annualPayment), owed);
+    } else {
+      payment = Math.min(interest, owed);
+    }
+    balances[i] = owed - payment;
+    payments += payment;
+    // Interest is paid before principal, so the interest paid this year is
+    // the smaller of the payment and the interest charged.
+    const interestPaid = Math.min(payment, interest);
+    interestTotal += interestPaid;
+    if (debt.interestDeductible) {
+      deductibleInterest += interestPaid;
+      if (memberIds.length > 0) {
+        if (debt.memberId && memberIds.includes(debt.memberId)) {
+          deductibleByMember[debt.memberId] += interestPaid;
+        } else {
+          for (const id of memberIds) deductibleByMember[id] += interestPaid / memberIds.length;
+        }
+      }
+    }
+  });
+
+  return {
+    payments,
+    interest: interestTotal,
+    deductibleInterest,
+    deductibleByMember,
+    balance: balances.reduce((s, b) => s + Math.max(0, b), 0),
+  };
+}
+
 export interface MemberDescriptor {
   id: string;
   name: string;
@@ -236,6 +340,12 @@ export interface CashFlowInput {
   flexSpendingFloor?: number;
   /** Spending ceiling fraction (e.g. 1.10). Default 1.10. */
   flexSpendingCeiling?: number;
+  /**
+   * Debts: mortgages, loans, lines of credit. Payments are paid out of each
+   * year's cash flow, deductible interest lowers tax, and what is still owed
+   * comes off `totalNetWorth`. Default: none.
+   */
+  liabilities?: LiabilityEntry[];
 }
 
 /** Income types that stop at retirement when they have no end age. */
@@ -518,6 +628,11 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
   // Flex spending: track previous year's real expense level for clamping
   let prevBaseExpenses: number | null = null;
 
+  // Debts
+  const liabilities = (input.liabilities ?? []).filter((d) => d && Number.isFinite(d.balance));
+  const liabilityBalances = liabilities.map((d) => Math.max(0, d.balance));
+  const memberIdList = members.map((m) => m.id);
+
   for (let age = input.currentAge; age <= input.endAge; age++) {
     const yearIndex = age - input.currentAge;
     const year = currentYear + yearIndex;
@@ -645,6 +760,14 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
     }
     prevBaseExpenses = baseExpenses * spendingFactor;
 
+    // ── Debts ─────────────────────────────────────────────────────────────────
+    // Payments are cash going out like any other spending; deductible interest
+    // (money borrowed to invest) lowers taxable and net income.
+    const debt = stepLiabilities(liabilities, liabilityBalances, age, memberIdList);
+    const livingExpenses = expenses;
+    expenses += debt.payments;
+    const interestDeduction = debt.deductibleInterest;
+
     // ── RRIF mandatory minimum ────────────────────────────────────────────────
     // Once the RRSP is converted to a RRIF (default age 71), CRA requires a
     // minimum annual withdrawal whether or not income is needed.
@@ -661,7 +784,10 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
     //
     // Pre-retirement: taxable income is reduced by the RRSP deduction.
     // Estimated available cash = gross income − RRSP redirect − TFSA cash cost − tax.
-    const knownTaxableIncome = employmentIncome - rrspDeduction + cppIncome + oasBenefitGross + forcedRrspWithdrawal + nonRegTaxDrag;
+    const knownTaxableIncome = Math.max(
+      0,
+      employmentIncome - rrspDeduction + cppIncome + oasBenefitGross + forcedRrspWithdrawal + nonRegTaxDrag - interestDeduction,
+    );
     const estimatedTaxOnKnown = calculateTotalTax(knownTaxableIncome, province).totalTax;
     // Net spendable cash from known income sources (after tax and redirected amounts).
     // Shortfall = gap between expenses and what income alone can cover; withdrawals make up the rest.
@@ -713,8 +839,10 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
       // OAS clawback (with the full income picture). Clawback is based on total
       // net income including RRIF withdrawals. Deflate to 2024 dollars so the
       // comparison uses the published threshold.
-      const taxableIncomeForClawback =
-        employmentIncome + cppIncome + rrspW + nonRegTaxDrag + capitalGain;
+      const taxableIncomeForClawback = Math.max(
+        0,
+        employmentIncome + cppIncome + rrspW + nonRegTaxDrag + capitalGain - interestDeduction,
+      );
       const taxableIncomeIn2024Dollars = taxableIncomeForClawback / inflationFactor;
       const oas = age >= input.oasStartAge
         ? calculateOasBenefit({
@@ -726,8 +854,10 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
 
       // Final tax (all taxable sources). Capital gains already have the 50%
       // inclusion applied.
-      const taxable =
-        employmentIncome - rrspDeduction + cppIncome + oas + rrspW + nonRegTaxDrag + capitalGain;
+      const taxable = Math.max(
+        0,
+        employmentIncome - rrspDeduction + cppIncome + oas + rrspW + nonRegTaxDrag + capitalGain - interestDeduction,
+      );
 
       // Total gross cash received (for display / charting) — does NOT include the RRSP
       // redirect since that money flowed directly to the RRSP account, never the wallet.
@@ -752,12 +882,15 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
           const memberCpp = idx === 0 ? cppIncome : 0;
           const memberOas = idx === 0 ? oas : 0;
           const memberNonRegGain = capitalGain * (nonRegShares[m.id] ?? 0);
-          const memberTaxable =
+          const memberTaxable = Math.max(
+            0,
             (memberOtherIncome[m.id] ?? 0) +
-            memberCpp +
-            memberOas +
-            memberRrspW +
-            memberNonRegGain;
+              memberCpp +
+              memberOas +
+              memberRrspW +
+              memberNonRegGain -
+              (debt.deductibleByMember[m.id] ?? 0),
+          );
           const memberTaxResult = calculateTotalTax(memberTaxable, m.province ?? input.province);
           federalApprox += memberTaxResult.federalTax;
           const memberIncome =
@@ -878,11 +1011,15 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
       netIncome: round(netIncome),
       expenses: round(expenses),
       netCashFlow: round(netCashFlow),
+      livingExpenses: round(livingExpenses),
+      debtPayments: round(debt.payments),
+      debtInterest: round(debt.interest),
+      liabilityBalance: round(debt.balance),
       rrspBalance: round(rrsp),
       tfsaBalance: round(tfsa),
       nonRegBalance: round(nonReg),
       cashBalance: round(cash),
-      totalNetWorth: round(rrsp + tfsa + nonReg + cash),
+      totalNetWorth: round(rrsp + tfsa + nonReg + cash - debt.balance),
       // Diagnostic / allocation fields
       rrifMinimum: round(rrifMinimum),
       oasClawback: round(oasClawback),
@@ -914,8 +1051,9 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
  * on their own. A plan runs short when, in retirement, the accounts can no
  * longer cover the year's spending and tax: the year ends with a negative net
  * cash flow. Years before retirement are not counted, because the projection
- * only draws on cash savings while working. A negative balance (possible only
- * from unusual input) also counts as running short.
+ * only draws on cash savings while working. A negative savings balance
+ * (possible only from unusual input) also counts as running short. Debt does
+ * not: net worth can be below zero while a mortgage is being paid down.
  */
 export function firstShortfallYearIndex(
   projection: ProjectionYear[],
@@ -923,7 +1061,9 @@ export function firstShortfallYearIndex(
   tolerance = 1,
 ): number {
   return projection.findIndex(
-    (yr) => yr.totalNetWorth < 0 || (yr.age >= retirementAge && yr.netCashFlow < -tolerance),
+    (yr) =>
+      yr.totalNetWorth + (yr.liabilityBalance ?? 0) < 0 ||
+      (yr.age >= retirementAge && yr.netCashFlow < -tolerance),
   );
 }
 
