@@ -21,3 +21,4 @@ export * from './real-estate/real-estate.js';
 export * from './allocation/asset-allocation.js';
 export * from './insights/insights-engine.js';
 export * from './goals/goals-engine.js';
+export * from './projection/household-input.js';

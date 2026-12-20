@@ -54,7 +54,7 @@ function exportCsv(data: ProjectionYear[]) {
 import type { WaterfallYear } from '../components/charts/WaterfallChart';
 import { calcAge } from '../utils/age';
 import { bucketAccounts } from '@retiree-plan/shared';
-import { buildMemberPayload, toLiabilityEntries } from '../utils/buildProjectionPayload';
+import { buildProjectionPayload } from '../utils/buildProjectionPayload';
 
 function WaterfallSection({
   projectionData, nwHistory, memberDob, milestones,
@@ -199,81 +199,8 @@ export function ProjectionsPage() {
     const scenario = scenarios?.find((s) => s.id === selectedScenarioId);
     if (!scenario) return null;
     const p = parseParams(scenario);
-    const member = primaryMember;
-    if (!member) return null;
-    const currentAge = calcAge(member.dateOfBirth);
-    const buckets = bucketAccounts(household.accounts);
-    const rrsp    = buckets.balances.rrsp;
-    const tfsa    = buckets.balances.tfsa;
-    const nonReg  = buckets.balances.nonReg;
-    const cashBal = buckets.balances.cash;
-
-    const rrspRate   = buckets.returnRates.rrsp;
-    const tfsaRate   = buckets.returnRates.tfsa;
-    const nonRegRate = buckets.returnRates.nonReg;
-    const cashRate   = buckets.returnRates.cash;
-
-    // Collect income sources from ALL members, excluding CPP/OAS which the engine
-    // models separately via benefit formulas.
-    const ENGINE_EXCLUDED = new Set(['CPP', 'OAS']);
-    const incomeSources = (household.members ?? []).flatMap((m: any) =>
-      (m.incomeSources ?? [])
-        .filter((src: any) => !ENGINE_EXCLUDED.has(src.type))
-        .map((src: any) => ({
-          type: src.type as string | undefined,
-          annualAmount: src.annualAmount as number,
-          startAge: src.startAge as number | undefined,
-          endAge: src.endAge as number | undefined,
-          indexToInflation: src.indexToInflation !== false,
-        }))
-    );
-
-    // Build per-entry expense list so start/end ages are respected in the engine.
-    const expenseEntries = expenseItems && expenseItems.length > 0
-      ? expenseItems.map((e) => ({
-          annualAmount: e.annualAmount,
-          ...(e.startAge != null ? { startAge: e.startAge } : {}),
-          ...(e.endAge   != null ? { endAge:   e.endAge   } : {}),
-          indexToInflation: e.indexToInflation !== false,
-        }))
-      : undefined;
-
-    return {
-      currentAge, endAge: p.lifeExpectancy ?? 90, province: member.province ?? 'ON',
-      employmentIncome: 0, // superseded by incomeSources below
-      incomeSources,
-      retirementAge: p.retirementAge ?? 65,
-      annualExpenses: expenseItems && expenseItems.length > 0
-        ? expenseItems.reduce((s, e) => s + e.annualAmount, 0)
-        : p.annualExpenses ?? 60_000,
-      expenseEntries,
-      liabilities: toLiabilityEntries((household as any).liabilities),
-      ...buildMemberPayload(household.members ?? [], member.id),
-      inflationRate: p.inflationRate ?? 0.02,
-      nominalReturnRate: p.expectedReturnRate ?? 0.06,
-      cppStartAge: p.cppStartAge ?? 65, oasStartAge: p.oasStartAge ?? 65,
-      rrspBalance: rrsp, tfsaBalance: tfsa, nonRegBalance: nonReg,
-      cashBalance: cashBal,
-      rrspContribution: buckets.contributions.rrsp,
-      tfsaContribution: buckets.contributions.tfsa,
-      rrifConversionAge: p.rrifStartAge ?? 71,
-      nonRegTaxDragRate: p.nonRegTaxDragRate ?? 0,
-      investSurplus: p.investSurplus ?? false,
-      cashSavingsRate: cashRate ?? p.cashSavingsRate ?? 0.025,
-      ...(rrspRate   != null ? { rrspReturnRate:   rrspRate   } : {}),
-      ...(tfsaRate   != null ? { tfsaReturnRate:   tfsaRate   } : {}),
-      ...(nonRegRate != null ? { nonRegReturnRate: nonRegRate } : {}),
-      ...(p.glidePathSteps?.length ? { glidePathSteps: p.glidePathSteps } : {}),
-      ...(p.spendingPhases?.length ? { spendingPhases: p.spendingPhases } : {}),
-      ...(p.provinceChanges?.length ? { provinceChanges: p.provinceChanges } : {}),
-      // Flex spending guardrails
-      flexSpendingEnabled: p.flexSpending ?? false,
-      ...(p.flexFloor != null ? { flexSpendingFloor: p.flexFloor } : {}),
-      ...(p.flexCeiling != null ? { flexSpendingCeiling: p.flexCeiling } : {}),
-      // Withdrawal strategy
-      withdrawalStrategy: (p.withdrawalStrategy ?? 'oas-optimized') as import('@retiree-plan/shared').WithdrawalStrategyId,
-    };
-  }, [household, selectedScenarioId, scenarios, expenseItems, primaryMember]);
+    return buildProjectionPayload(household as any, p, expenseItems) as Record<string, any> | null;
+  }, [household, selectedScenarioId, scenarios, expenseItems]);
 
   const handleRun = () => {
     const payload = buildPayload();

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildProjectionPayload } from './buildProjectionPayload';
+import { buildProjectionPayload } from '../src/projection/household-input';
 
 describe('buildProjectionPayload', () => {
   it('builds member share timeline from account attribution history', () => {
