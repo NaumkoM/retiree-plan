@@ -17,7 +17,8 @@
     "build": "tsc -b --force && tsc -p tsconfig.cjs.json && node -e \"require('fs').writeFileSync('dist/cjs/package.json',JSON.stringify({type:'commonjs'}))\"",
     "dev": "tsc -b --watch",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "openapi": "npm run build && node scripts/write-openapi-schema.mjs"
   },
   "dependencies": {
     "zod": "^4.4.3"

@@ -1,0 +1,1098 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RetireePlan projection input (generated from packages/shared/src/schemas/projection-input.ts; do not edit)",
+  "$defs": {
+    "CashFlowInput": {
+      "type": "object",
+      "properties": {
+        "currentAge": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 130
+        },
+        "endAge": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 130
+        },
+        "province": {
+          "type": "string",
+          "enum": [
+            "AB",
+            "BC",
+            "MB",
+            "NB",
+            "NL",
+            "NS",
+            "NT",
+            "NU",
+            "ON",
+            "PE",
+            "QC",
+            "SK",
+            "YT"
+          ]
+        },
+        "employmentIncome": {
+          "type": "number"
+        },
+        "retirementAge": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 130
+        },
+        "incomeSources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "annualAmount": {
+                "type": "number"
+              },
+              "type": {
+                "type": "string"
+              },
+              "startAge": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 130
+              },
+              "endAge": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 130
+              },
+              "indexToInflation": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "annualAmount"
+            ]
+          }
+        },
+        "memberIncomeSources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "annualAmount": {
+                "type": "number"
+              },
+              "type": {
+                "type": "string"
+              },
+              "startAge": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 130
+              },
+              "endAge": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 130
+              },
+              "indexToInflation": {
+                "type": "boolean"
+              },
+              "memberId": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "annualAmount",
+              "memberId"
+            ]
+          }
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "name": {
+                "type": "string"
+              },
+              "province": {
+                "type": "string",
+                "enum": [
+                  "AB",
+                  "BC",
+                  "MB",
+                  "NB",
+                  "NL",
+                  "NS",
+                  "NT",
+                  "NU",
+                  "ON",
+                  "PE",
+                  "QC",
+                  "SK",
+                  "YT"
+                ]
+              },
+              "currentAge": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 130
+              },
+              "retirementAge": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 130
+              },
+              "cppMonthlyAt65": {
+                "type": "number",
+                "minimum": 0
+              },
+              "cppStartAge": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 130
+              },
+              "oasStartAge": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 130
+              },
+              "oasResidencyYears": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "province"
+            ]
+          }
+        },
+        "memberTypeShareTimeline": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "effectiveYear": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "memberId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "memberName": {
+                "type": "string"
+              },
+              "province": {
+                "type": "string",
+                "enum": [
+                  "AB",
+                  "BC",
+                  "MB",
+                  "NB",
+                  "NL",
+                  "NS",
+                  "NT",
+                  "NU",
+                  "ON",
+                  "PE",
+                  "QC",
+                  "SK",
+                  "YT"
+                ]
+              },
+              "rrspShare": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "tfsaShare": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "nonRegShare": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "cashShare": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            },
+            "required": [
+              "effectiveYear",
+              "memberId",
+              "rrspShare",
+              "tfsaShare",
+              "nonRegShare",
+              "cashShare"
+            ]
+          }
+        },
+        "annualExpenses": {
+          "type": "number",
+          "minimum": 0
+        },
+        "expenseEntries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "annualAmount": {
+                "type": "number"
+              },
+              "startAge": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 130
+              },
+              "endAge": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 130
+              },
+              "indexToInflation": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "annualAmount"
+            ]
+          }
+        },
+        "inflationRate": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        },
+        "nominalReturnRate": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        },
+        "cppStartAge": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 130
+        },
+        "cppBenefitFraction": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "oasStartAge": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 130
+        },
+        "oasResidencyYears": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "rrspBalance": {
+          "type": "number",
+          "minimum": 0
+        },
+        "tfsaBalance": {
+          "type": "number",
+          "minimum": 0
+        },
+        "nonRegBalance": {
+          "type": "number",
+          "minimum": 0
+        },
+        "rrspContribution": {
+          "type": "number",
+          "minimum": 0
+        },
+        "tfsaContribution": {
+          "type": "number",
+          "minimum": 0
+        },
+        "rrifConversionAge": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 130
+        },
+        "nonRegTaxDragRate": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "glidePathSteps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "age": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 130
+              },
+              "returnRate": {
+                "type": "number",
+                "minimum": -1,
+                "maximum": 1
+              }
+            },
+            "required": [
+              "age",
+              "returnRate"
+            ]
+          }
+        },
+        "spendingPhases": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "fromAge": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 130
+              },
+              "factor": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 10
+              }
+            },
+            "required": [
+              "fromAge",
+              "factor"
+            ]
+          }
+        },
+        "provinceChanges": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "fromAge": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 130
+              },
+              "province": {
+                "type": "string",
+                "enum": [
+                  "AB",
+                  "BC",
+                  "MB",
+                  "NB",
+                  "NL",
+                  "NS",
+                  "NT",
+                  "NU",
+                  "ON",
+                  "PE",
+                  "QC",
+                  "SK",
+                  "YT"
+                ]
+              }
+            },
+            "required": [
+              "fromAge",
+              "province"
+            ]
+          }
+        },
+        "yearlyReturnRates": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": -1,
+            "maximum": 1
+          }
+        },
+        "cashBalance": {
+          "type": "number",
+          "minimum": 0
+        },
+        "cashSavingsRate": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        },
+        "investSurplus": {
+          "type": "boolean"
+        },
+        "rrspReturnRate": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        },
+        "tfsaReturnRate": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        },
+        "nonRegReturnRate": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        },
+        "withdrawalStrategy": {
+          "type": "string",
+          "enum": [
+            "oas-optimized",
+            "rrsp-first",
+            "tfsa-last",
+            "non-reg-first",
+            "proportional",
+            "custom"
+          ]
+        },
+        "withdrawalOrder": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "CASH",
+              "RRSP",
+              "TFSA",
+              "NON_REG"
+            ]
+          }
+        },
+        "nonRegInitialAcb": {
+          "type": "number",
+          "minimum": 0
+        },
+        "flexSpendingEnabled": {
+          "type": "boolean"
+        },
+        "flexSpendingFloor": {
+          "type": "number",
+          "minimum": 0
+        },
+        "flexSpendingCeiling": {
+          "type": "number",
+          "minimum": 0
+        },
+        "liabilities": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "balance": {
+                "type": "number",
+                "minimum": 0
+              },
+              "interestRate": {
+                "type": "number",
+                "minimum": -1,
+                "maximum": 1
+              },
+              "annualPayment": {
+                "type": "number",
+                "minimum": 0
+              },
+              "payoffAge": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 130
+              },
+              "interestDeductible": {
+                "type": "boolean"
+              },
+              "memberId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "balance",
+              "interestRate"
+            ]
+          }
+        }
+      },
+      "required": [
+        "currentAge",
+        "endAge",
+        "province",
+        "employmentIncome",
+        "retirementAge",
+        "annualExpenses",
+        "inflationRate",
+        "nominalReturnRate",
+        "cppStartAge",
+        "oasStartAge",
+        "rrspBalance",
+        "tfsaBalance",
+        "nonRegBalance"
+      ]
+    },
+    "MonteCarloInput": {
+      "type": "object",
+      "properties": {
+        "currentAge": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 130
+        },
+        "endAge": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 130
+        },
+        "province": {
+          "type": "string",
+          "enum": [
+            "AB",
+            "BC",
+            "MB",
+            "NB",
+            "NL",
+            "NS",
+            "NT",
+            "NU",
+            "ON",
+            "PE",
+            "QC",
+            "SK",
+            "YT"
+          ]
+        },
+        "employmentIncome": {
+          "type": "number"
+        },
+        "retirementAge": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 130
+        },
+        "incomeSources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "annualAmount": {
+                "type": "number"
+              },
+              "type": {
+                "type": "string"
+              },
+              "startAge": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 130
+              },
+              "endAge": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 130
+              },
+              "indexToInflation": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "annualAmount"
+            ]
+          }
+        },
+        "memberIncomeSources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "annualAmount": {
+                "type": "number"
+              },
+              "type": {
+                "type": "string"
+              },
+              "startAge": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 130
+              },
+              "endAge": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 130
+              },
+              "indexToInflation": {
+                "type": "boolean"
+              },
+              "memberId": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "annualAmount",
+              "memberId"
+            ]
+          }
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "name": {
+                "type": "string"
+              },
+              "province": {
+                "type": "string",
+                "enum": [
+                  "AB",
+                  "BC",
+                  "MB",
+                  "NB",
+                  "NL",
+                  "NS",
+                  "NT",
+                  "NU",
+                  "ON",
+                  "PE",
+                  "QC",
+                  "SK",
+                  "YT"
+                ]
+              },
+              "currentAge": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 130
+              },
+              "retirementAge": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 130
+              },
+              "cppMonthlyAt65": {
+                "type": "number",
+                "minimum": 0
+              },
+              "cppStartAge": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 130
+              },
+              "oasStartAge": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 130
+              },
+              "oasResidencyYears": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "province"
+            ]
+          }
+        },
+        "memberTypeShareTimeline": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "effectiveYear": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "memberId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "memberName": {
+                "type": "string"
+              },
+              "province": {
+                "type": "string",
+                "enum": [
+                  "AB",
+                  "BC",
+                  "MB",
+                  "NB",
+                  "NL",
+                  "NS",
+                  "NT",
+                  "NU",
+                  "ON",
+                  "PE",
+                  "QC",
+                  "SK",
+                  "YT"
+                ]
+              },
+              "rrspShare": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "tfsaShare": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "nonRegShare": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "cashShare": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            },
+            "required": [
+              "effectiveYear",
+              "memberId",
+              "rrspShare",
+              "tfsaShare",
+              "nonRegShare",
+              "cashShare"
+            ]
+          }
+        },
+        "annualExpenses": {
+          "type": "number",
+          "minimum": 0
+        },
+        "expenseEntries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "annualAmount": {
+                "type": "number"
+              },
+              "startAge": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 130
+              },
+              "endAge": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 130
+              },
+              "indexToInflation": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "annualAmount"
+            ]
+          }
+        },
+        "inflationRate": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        },
+        "nominalReturnRate": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        },
+        "cppStartAge": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 130
+        },
+        "cppBenefitFraction": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "oasStartAge": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 130
+        },
+        "oasResidencyYears": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "rrspBalance": {
+          "type": "number",
+          "minimum": 0
+        },
+        "tfsaBalance": {
+          "type": "number",
+          "minimum": 0
+        },
+        "nonRegBalance": {
+          "type": "number",
+          "minimum": 0
+        },
+        "rrspContribution": {
+          "type": "number",
+          "minimum": 0
+        },
+        "tfsaContribution": {
+          "type": "number",
+          "minimum": 0
+        },
+        "rrifConversionAge": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 130
+        },
+        "nonRegTaxDragRate": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "glidePathSteps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "age": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 130
+              },
+              "returnRate": {
+                "type": "number",
+                "minimum": -1,
+                "maximum": 1
+              }
+            },
+            "required": [
+              "age",
+              "returnRate"
+            ]
+          }
+        },
+        "spendingPhases": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "fromAge": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 130
+              },
+              "factor": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 10
+              }
+            },
+            "required": [
+              "fromAge",
+              "factor"
+            ]
+          }
+        },
+        "provinceChanges": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "fromAge": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 130
+              },
+              "province": {
+                "type": "string",
+                "enum": [
+                  "AB",
+                  "BC",
+                  "MB",
+                  "NB",
+                  "NL",
+                  "NS",
+                  "NT",
+                  "NU",
+                  "ON",
+                  "PE",
+                  "QC",
+                  "SK",
+                  "YT"
+                ]
+              }
+            },
+            "required": [
+              "fromAge",
+              "province"
+            ]
+          }
+        },
+        "yearlyReturnRates": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": -1,
+            "maximum": 1
+          }
+        },
+        "cashBalance": {
+          "type": "number",
+          "minimum": 0
+        },
+        "cashSavingsRate": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        },
+        "investSurplus": {
+          "type": "boolean"
+        },
+        "rrspReturnRate": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        },
+        "tfsaReturnRate": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        },
+        "nonRegReturnRate": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        },
+        "withdrawalStrategy": {
+          "type": "string",
+          "enum": [
+            "oas-optimized",
+            "rrsp-first",
+            "tfsa-last",
+            "non-reg-first",
+            "proportional",
+            "custom"
+          ]
+        },
+        "withdrawalOrder": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "CASH",
+              "RRSP",
+              "TFSA",
+              "NON_REG"
+            ]
+          }
+        },
+        "nonRegInitialAcb": {
+          "type": "number",
+          "minimum": 0
+        },
+        "flexSpendingEnabled": {
+          "type": "boolean"
+        },
+        "flexSpendingFloor": {
+          "type": "number",
+          "minimum": 0
+        },
+        "flexSpendingCeiling": {
+          "type": "number",
+          "minimum": 0
+        },
+        "liabilities": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "balance": {
+                "type": "number",
+                "minimum": 0
+              },
+              "interestRate": {
+                "type": "number",
+                "minimum": -1,
+                "maximum": 1
+              },
+              "annualPayment": {
+                "type": "number",
+                "minimum": 0
+              },
+              "payoffAge": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 130
+              },
+              "interestDeductible": {
+                "type": "boolean"
+              },
+              "memberId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "balance",
+              "interestRate"
+            ]
+          }
+        },
+        "trials": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000
+        },
+        "meanReturn": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        },
+        "stdDevReturn": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "seed": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "currentAge",
+        "endAge",
+        "province",
+        "employmentIncome",
+        "retirementAge",
+        "annualExpenses",
+        "inflationRate",
+        "nominalReturnRate",
+        "cppStartAge",
+        "oasStartAge",
+        "rrspBalance",
+        "tfsaBalance",
+        "nonRegBalance"
+      ]
+    }
+  }
+}
