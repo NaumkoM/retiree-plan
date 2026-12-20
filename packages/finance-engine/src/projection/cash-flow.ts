@@ -1,6 +1,6 @@
 import type { Province } from '@retiree-plan/shared';
 import type { ProjectionYear } from '@retiree-plan/shared';
-import { RRIF_MINIMUM_WITHDRAWAL, RRSP_2024, TFSA_ANNUAL_LIMIT_2024 } from '@retiree-plan/shared';
+import { CAPITAL_GAINS_INCLUSION_RATE, OAS_2024, RRIF_MINIMUM_WITHDRAWAL, RRSP_2024, TFSA_ANNUAL_LIMIT_2024 } from '@retiree-plan/shared';
 import { calculateTotalTax, TAX_TABLE_YEAR } from '../tax/canadian-tax.js';
 import { calculateCppBenefit, calculateOasBenefit } from '../benefits/government.js';
 import type { WithdrawalStrategyId, AccountBucket } from '@retiree-plan/shared';
@@ -567,6 +567,66 @@ export function incomeSourceEndAge(
  * (each pass adds the previous pass's tax gap); stop when the gap is under
  * half a dollar or after this many passes.
  */
+// ─── One year's taxable income ───────────────────────────────────────────────
+// Every income item of a year is recorded once, with the household amount and
+// each member's part. Household taxable income, each member's taxable income and
+// the OAS clawback income are all read from the same lines, so a new item (or a
+// fix to one) can't reach some of those figures and miss the others.
+
+export type IncomeLineKind =
+  | 'other'              // employment and other non-government income
+  | 'cpp'
+  | 'oas'
+  | 'rrspWithdrawal'     // RRSP/RRIF draws, including the RRIF minimum
+  | 'rrspDeduction'      // RRSP contributions while working (negative)
+  | 'capitalGain'        // taxable part of non-registered gains (inclusion applied)
+  | 'deductibleInterest'; // interest on money borrowed to invest (negative)
+
+export interface IncomeLine {
+  kind: IncomeLineKind;
+  household: number;
+  byMember: Record<string, number>;
+}
+
+/** A household amount split between members by share (missing members get nothing). */
+export function sharedLine(kind: IncomeLineKind, amount: number, shares: Record<string, number>): IncomeLine {
+  const byMember: Record<string, number> = {};
+  for (const [id, share] of Object.entries(shares)) byMember[id] = amount * (share ?? 0);
+  return { kind, household: amount, byMember };
+}
+
+/** A line whose members' parts are known directly. */
+export function memberLine(kind: IncomeLineKind, household: number, byMember: Record<string, number>): IncomeLine {
+  return { kind, household, byMember };
+}
+
+/** Taxable income of the household, from every line except the kinds left out. */
+export function householdTaxableIncome(lines: readonly IncomeLine[], leaveOut: readonly IncomeLineKind[] = []): number {
+  return Math.max(0, lines.reduce((sum, l) => (leaveOut.includes(l.kind) ? sum : sum + l.household), 0));
+}
+
+/** One member's income from every line except the kinds left out; may be negative. */
+export function memberIncome(
+  lines: readonly IncomeLine[],
+  memberId: string,
+  leaveOut: readonly IncomeLineKind[] = [],
+): number {
+  return lines.reduce((sum, l) => (leaveOut.includes(l.kind) ? sum : sum + (l.byMember[memberId] ?? 0)), 0);
+}
+
+/** One member's taxable income, from every line except the kinds left out. */
+export function memberTaxableIncome(
+  lines: readonly IncomeLine[],
+  memberId: string,
+  leaveOut: readonly IncomeLineKind[] = [],
+): number {
+  return Math.max(0, memberIncome(lines, memberId, leaveOut));
+}
+
+function negated(values: Record<string, number>): Record<string, number> {
+  return Object.fromEntries(Object.entries(values).map(([id, v]) => [id, -v]));
+}
+
 const MAX_SETTLE_PASSES = 25;
 const SETTLE_TOLERANCE = 0.5;
 
@@ -1061,27 +1121,27 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
     //
     // Pre-retirement: taxable income is reduced by the RRSP deduction.
     // Estimated available cash = gross income − RRSP redirect − TFSA cash cost − tax.
-    const knownTaxableIncome = Math.max(
-      0,
-      employmentIncome - rrspDeduction + cppIncome + oasBenefitGross + forcedRrspWithdrawal - interestDeduction,
-    );
+    const rs = perMember ? resolveMemberTypeShares(members, input.memberTypeShareTimeline, year, 'rrspShare') : {};
+    const knownOther = perMember && !(input.memberIncomeSources && input.memberIncomeSources.length > 0)
+      ? employmentIncome / Math.max(1, members.length)
+      : null;
+    const knownLines: IncomeLine[] = [
+      memberLine('other', employmentIncome, Object.fromEntries(
+        members.map((m) => [m.id, knownOther ?? memberOtherIncome[m.id] ?? 0]),
+      )),
+      memberLine('cpp', cppIncome, memberCpp),
+      memberLine('oas', oasBenefitGross, memberOasGross),
+      sharedLine('rrspWithdrawal', forcedRrspWithdrawal, rs),
+      sharedLine('rrspDeduction', -rrspDeduction, rs),
+      memberLine('deductibleInterest', -interestDeduction, negated(debt.deductibleByMember)),
+    ];
+    const knownTaxableIncome = householdTaxableIncome(knownLines);
     let estimatedTaxOnKnown: number;
     if (perMember) {
       // Each person pays tax on their own known income, so a two-earner
       // household isn't estimated as one person with both salaries.
-      const rs = resolveMemberTypeShares(members, input.memberTypeShareTimeline, year, 'rrspShare');
-      const ns = resolveMemberTypeShares(members, input.memberTypeShareTimeline, year, 'nonRegShare');
-      const knownOther = input.memberIncomeSources && input.memberIncomeSources.length > 0
-        ? null
-        : employmentIncome / Math.max(1, members.length);
       estimatedTaxOnKnown = members.reduce((sum, m) => {
-        const known = Math.max(
-          0,
-          (knownOther ?? memberOtherIncome[m.id] ?? 0) +
-            memberCpp[m.id] + memberOasGross[m.id] +
-            (forcedRrspWithdrawal - rrspDeduction) * (rs[m.id] ?? 0) -
-            (debt.deductibleByMember[m.id] ?? 0),
-        );
+        const known = memberTaxableIncome(knownLines, m.id);
         const myAge = memberYears[m.id].age;
         return sum + calculateTotalTax(known, (m.province ?? province) as Province, taxIndex, {
           age: myAge,
@@ -1104,11 +1164,10 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
     // ── Discretionary withdrawals (shortfall above RRIF minimum) ─────────────
     // Dispatches to the configured withdrawal strategy. RRIF minimums are always
     // honoured first; the strategy determines voluntary draw ordering.
-    const OAS_CLAWBACK_THRESHOLD_2024 = 90_997;
     const rrspHeadroom = !isWorking
       ? Math.max(
           0,
-          OAS_CLAWBACK_THRESHOLD_2024 * inflationFactor * (perMember ? Math.max(1, adultCount) : 1)
+          OAS_2024.clawbackThreshold * inflationFactor * (perMember ? Math.max(1, adultCount) : 1)
             - cppIncome
             - oasBenefitGross
             - forcedRrspWithdrawal,
@@ -1138,48 +1197,48 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
         const acbReductionRatio = Math.min(nonRegW / nonReg, 1);
         const acbReduced = nonRegAcb * acbReductionRatio;
         const grossGain  = nonRegW - acbReduced;
-        capitalGain = Math.max(0, grossGain) * 0.5; // 50% inclusion rate
+        capitalGain = Math.max(0, grossGain) * CAPITAL_GAINS_INCLUSION_RATE;
         acbAfter = Math.max(0, nonRegAcb - acbReduced);
       }
 
       // OAS clawback (with the full income picture). Clawback is based on total
       // net income including RRIF withdrawals. Deflate to 2024 dollars so the
       // comparison uses the published threshold.
-      const taxableIncomeForClawback = Math.max(
-        0,
-        employmentIncome + cppIncome + rrspW + capitalGain - interestDeduction,
-      );
+      const memberShares: Record<'rrsp' | 'tfsa' | 'nonReg' | 'cash', Record<string, number>> | null =
+        members.length > 0
+          ? {
+              rrsp: resolveMemberTypeShares(members, input.memberTypeShareTimeline, year, 'rrspShare'),
+              tfsa: resolveMemberTypeShares(members, input.memberTypeShareTimeline, year, 'tfsaShare'),
+              nonReg: resolveMemberTypeShares(members, input.memberTypeShareTimeline, year, 'nonRegShare'),
+              cash: resolveMemberTypeShares(members, input.memberTypeShareTimeline, year, 'cashShare'),
+            }
+          : null;
+      // Every taxable item of the year except OAS, which depends on the clawback.
+      const lines: IncomeLine[] = [
+        memberLine('other', employmentIncome, memberOtherIncome),
+        memberLine('cpp', cppIncome, memberCpp),
+        sharedLine('rrspWithdrawal', rrspW, memberShares?.rrsp ?? {}),
+        sharedLine('rrspDeduction', -rrspDeduction, memberShares?.rrsp ?? {}),
+        sharedLine('capitalGain', capitalGain, memberShares?.nonReg ?? {}),
+        memberLine('deductibleInterest', -interestDeduction, negated(debt.deductibleByMember)),
+      ];
+      const taxableIncomeForClawback = householdTaxableIncome(lines);
       const taxableIncomeIn2024Dollars = taxableIncomeForClawback / inflationFactor;
 
       // Per person: tax, OAS clawback and pension splitting for each member.
       let memberTax: MemberTaxResult[] | null = null;
-      let memberShares: Record<'rrsp' | 'tfsa' | 'nonReg' | 'cash', Record<string, number>> | null = null;
-      if (perMember) {
-        memberShares = {
-          rrsp: resolveMemberTypeShares(members, input.memberTypeShareTimeline, year, 'rrspShare'),
-          tfsa: resolveMemberTypeShares(members, input.memberTypeShareTimeline, year, 'tfsaShare'),
-          nonReg: resolveMemberTypeShares(members, input.memberTypeShareTimeline, year, 'nonRegShare'),
-          cash: resolveMemberTypeShares(members, input.memberTypeShareTimeline, year, 'cashShare'),
-        };
+      if (perMember && memberShares) {
         const sh = memberShares;
         memberTax = taxMembersWithPensionSplitting(
           members.map((m) => {
             const my = memberYears[m.id];
-            const rs = sh.rrsp[m.id] ?? 0;
-            const ns = sh.nonReg[m.id] ?? 0;
-            const memberRrspW = rrspW * rs;
+            const memberRrspW = rrspW * (sh.rrsp[m.id] ?? 0);
             return {
               id: m.id,
               province: (m.province ?? province) as Province,
               age: my.age,
               adult: my.adult,
-              incomeBeforeOas:
-                (memberOtherIncome[m.id] ?? 0) +
-                memberCpp[m.id] +
-                memberRrspW -
-                rrspDeduction * rs +
-                capitalGain * ns -
-                (debt.deductibleByMember[m.id] ?? 0),
+              incomeBeforeOas: memberIncome(lines, m.id),
               eligiblePension: (memberEligiblePension[m.id] ?? 0) + (my.age >= 65 ? memberRrspW : 0),
               oasGross: memberOasGross[m.id],
               oasStartAge: m.oasStartAge ?? input.oasStartAge,
@@ -1203,17 +1262,14 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
 
       // Final tax (all taxable sources). Capital gains already have the 50%
       // inclusion applied.
-      const taxable = Math.max(
-        0,
-        employmentIncome - rrspDeduction + cppIncome + oas + rrspW + capitalGain - interestDeduction,
-      );
+      const taxable = householdTaxableIncome([...lines, memberLine('oas', oas, {})]);
 
       // Total gross cash received (for display / charting) — does NOT include the RRSP
       // redirect since that money flowed directly to the RRSP account, never the wallet.
       // Cash withdrawal is included: it is post-tax savings being spent down.
       const gross = employmentIncome + cppIncome + oas + rrspW + tfsaW + cashW + nonRegW;
 
-      let tax = calculateTotalTax(taxable, input.province, taxIndex, {
+      let tax = calculateTotalTax(taxable, province, taxIndex, {
         age,
         eligiblePensionIncome: householdEligiblePension + (age >= 65 ? rrspW : 0),
       });
@@ -1249,11 +1305,15 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
         const totalMemberTax = memberTax.reduce((s, r) => s + r.tax, 0);
         const federal = memberTax.reduce((s, r) => s + r.federalTax, 0);
         tax = { ...tax, totalTax: totalMemberTax, federalTax: federal, provincialTax: totalMemberTax - federal };
-      } else if (members.length > 0) {
-        const rrspShares = resolveMemberTypeShares(members, input.memberTypeShareTimeline, year, 'rrspShare');
-        const tfsaShares = resolveMemberTypeShares(members, input.memberTypeShareTimeline, year, 'tfsaShare');
-        const nonRegShares = resolveMemberTypeShares(members, input.memberTypeShareTimeline, year, 'nonRegShare');
-        const cashShares = resolveMemberTypeShares(members, input.memberTypeShareTimeline, year, 'cashShare');
+      } else if (memberShares) {
+        const { rrsp: rrspShares, tfsa: tfsaShares, nonReg: nonRegShares, cash: cashShares } = memberShares;
+        // Members without ages: the first member receives CPP and OAS.
+        const firstId = members[0].id;
+        const legacyLines = [
+          ...lines.filter((l) => l.kind !== 'cpp'),
+          memberLine('cpp', cppIncome, { [firstId]: cppIncome }),
+          memberLine('oas', oas, { [firstId]: oas }),
+        ];
 
         let federalApprox = 0;
         breakdown = members.map((m, idx) => {
@@ -1263,16 +1323,7 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
           const memberCashW = cashW * (cashShares[m.id] ?? 0);
           const memberCpp = idx === 0 ? cppIncome : 0;
           const memberOas = idx === 0 ? oas : 0;
-          const memberNonRegGain = capitalGain * (nonRegShares[m.id] ?? 0);
-          const memberTaxable = Math.max(
-            0,
-            (memberOtherIncome[m.id] ?? 0) +
-              memberCpp +
-              memberOas +
-              memberRrspW +
-              memberNonRegGain -
-              (debt.deductibleByMember[m.id] ?? 0),
-          );
+          const memberTaxable = memberTaxableIncome(legacyLines, m.id);
           const memberTaxResult = calculateTotalTax(memberTaxable, m.province ?? input.province, taxIndex, {
             age,
             eligiblePensionIncome: (memberEligiblePension[m.id] ?? 0) + (age >= 65 ? memberRrspW : 0),

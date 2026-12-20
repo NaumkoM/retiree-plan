@@ -15,6 +15,8 @@
  * Always verify with a tax professional familiar with both jurisdictions.
  */
 
+import { CAPITAL_GAINS_INCLUSION_RATE } from '@retiree-plan/shared';
+
 // ── Departure Tax (Deemed Disposition on Emigration) ─────────────────────
 
 export interface DepartureTaxInput {
@@ -58,7 +60,7 @@ export function calcDepartureTax(input: DepartureTaxInput): DepartureTaxResult {
   const { fmvCad, acbCad, marginalRate, exclusions = {} } = input;
   const capitalGainCad = Math.max(0, fmvCad - acbCad);
   // 2024: capital gains inclusion rate is 50% for individuals (first $250K)
-  const taxableGainCad = capitalGainCad * 0.5;
+  const taxableGainCad = capitalGainCad * CAPITAL_GAINS_INCLUSION_RATE;
   const estimatedTaxCad = taxableGainCad * marginalRate;
 
   const totalExclusionsCad =
@@ -298,7 +300,7 @@ export function analyzeRepatriation(input: RepatriationInput): RepatriationResul
 
   // Simplified: assume gains taxed at treaty dividend rate in foreign country
   const foreignTaxPaidCad = unrealizedGainsCad * treatyRates.dividends;
-  const canadianTaxCad = unrealizedGainsCad * 0.5 * canadianMarginalRate; // 50% inclusion
+  const canadianTaxCad = unrealizedGainsCad * CAPITAL_GAINS_INCLUSION_RATE * canadianMarginalRate;
   const foreignTaxCreditCad = Math.min(foreignTaxPaidCad, canadianTaxCad);
   const netTaxCostCad = Math.max(0, canadianTaxCad - foreignTaxCreditCad);
 
