@@ -126,12 +126,14 @@ if ! cp -a data "$BACKUP"; then
     mv src.prev src
     [ -n "$OLD_API" ] && docker tag "$OLD_API" "$API_IMAGE"
     [ -n "$OLD_WEB" ] && docker tag "$OLD_WEB" "$WEB_IMAGE"
-    compose up -d --no-build api || true
+    compose start api || true
     fail "could not copy ./data; nothing was changed"
 fi
 
 log "starting the new images"
-compose up -d --no-build api web || true
+# --force-recreate: when the new image matches the old one, Synology's Compose reports the
+# stopped API as "Running" and leaves it stopped.
+compose up -d --no-build --force-recreate api web || true
 
 if wait_healthy; then
     printf '%s\n' "$LATEST" > "$BUILT"
@@ -162,7 +164,7 @@ rm -rf data
 cp -a "$BACKUP" data || fail "could not put the data copy back; it is in ./$BACKUP"
 docker tag "$OLD_API" "$API_IMAGE"
 docker tag "$OLD_WEB" "$WEB_IMAGE"
-compose up -d --no-build api web || fail "could not start the previous images; data copy is in ./$BACKUP"
+compose up -d --no-build --force-recreate api web || fail "could not start the previous images; data copy is in ./$BACKUP"
 if wait_healthy; then
     fail "rolled back to the previous version with the data from before the update"
 fi
