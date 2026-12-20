@@ -21,7 +21,7 @@ import { GuytonKlingerChart } from '../components/charts/GuytonKlingerChart';
 import { HeatmapChart, type HeatmapData } from '../components/charts/HeatmapChart';
 import { HistoricalFanChart } from '../components/charts/HistoricalFanChart';
 import { OutcomeGauge } from '../components/charts/OutcomeGauge';
-import { isNonRegistered, totalContribution } from '../utils/accountTypes';
+import { bucketAccounts } from '@retiree-plan/shared';
 import { toLiabilityEntries } from '../utils/buildProjectionPayload';
 
 interface Scenario { id: string; name: string; parameters: string; }
@@ -172,9 +172,9 @@ function MonteCarloTab() {
       const currentAge = member
         ? Math.floor((Date.now() - new Date(member.dateOfBirth).getTime()) / (365.25 * 24 * 3600 * 1000))
         : 45;
-      const rrspBalance = (accounts ?? []).filter((a) => a.type === 'RRSP' || a.type === 'RRIF').reduce((s, a) => s + a.balance, 0);
-      const tfsaBalance = (accounts ?? []).filter((a) => a.type === 'TFSA').reduce((s, a) => s + a.balance, 0);
-      const nonRegBalance = (accounts ?? []).filter((a) => isNonRegistered(a.type)).reduce((s, a) => s + a.balance, 0);
+      const rrspBalance = bucketAccounts((accounts ?? [])).balances.rrsp;
+      const tfsaBalance = bucketAccounts((accounts ?? [])).balances.tfsa;
+      const nonRegBalance = bucketAccounts((accounts ?? [])).balances.nonReg;
       return apiFetch<MCResult>('/projections/monte-carlo', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -324,9 +324,9 @@ function BacktestingTab() {
       const currentAge = member
         ? Math.floor((Date.now() - new Date(member.dateOfBirth).getTime()) / (365.25 * 24 * 3600 * 1000))
         : 45;
-      const rrspBalance = (accounts ?? []).filter((a) => a.type === 'RRSP' || a.type === 'RRIF').reduce((s, a) => s + a.balance, 0);
-      const tfsaBalance = (accounts ?? []).filter((a) => a.type === 'TFSA').reduce((s, a) => s + a.balance, 0);
-      const nonRegBalance = (accounts ?? []).filter((a) => isNonRegistered(a.type)).reduce((s, a) => s + a.balance, 0);
+      const rrspBalance = bucketAccounts((accounts ?? [])).balances.rrsp;
+      const tfsaBalance = bucketAccounts((accounts ?? [])).balances.tfsa;
+      const nonRegBalance = bucketAccounts((accounts ?? [])).balances.nonReg;
       return apiFetch<BacktestResult>('/projections/backtest', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -458,9 +458,9 @@ function GuytonKlingerTab() {
       const currentAge = member
         ? Math.floor((Date.now() - new Date(member.dateOfBirth).getTime()) / (365.25 * 24 * 3600 * 1000))
         : 45;
-      const rrspBalance = (accounts ?? []).filter((a) => a.type === 'RRSP' || a.type === 'RRIF').reduce((s, a) => s + a.balance, 0);
-      const tfsaBalance = (accounts ?? []).filter((a) => a.type === 'TFSA').reduce((s, a) => s + a.balance, 0);
-      const nonRegBalance = (accounts ?? []).filter((a) => isNonRegistered(a.type)).reduce((s, a) => s + a.balance, 0);
+      const rrspBalance = bucketAccounts((accounts ?? [])).balances.rrsp;
+      const tfsaBalance = bucketAccounts((accounts ?? [])).balances.tfsa;
+      const nonRegBalance = bucketAccounts((accounts ?? [])).balances.nonReg;
       const retirementAge = params.retirementAge ?? 65;
       const growthRate = params.expectedReturn ?? 0.06;
       const yearsUntilRetirement = Math.max(0, retirementAge - currentAge);
@@ -633,9 +633,9 @@ function HeatmapTab() {
     const currentAge = member
       ? Math.floor((Date.now() - new Date(member.dateOfBirth).getTime()) / (365.25 * 24 * 3600 * 1000))
       : 45;
-    const rrsp = (accounts ?? []).filter((a) => a.type === 'RRSP' || a.type === 'RRIF').reduce((s, a) => s + a.balance, 0);
-    const tfsa = (accounts ?? []).filter((a) => a.type === 'TFSA').reduce((s, a) => s + a.balance, 0);
-    const nonReg = (accounts ?? []).filter((a) => isNonRegistered(a.type)).reduce((s, a) => s + a.balance, 0);
+    const rrsp = bucketAccounts((accounts ?? [])).balances.rrsp;
+    const tfsa = bucketAccounts((accounts ?? [])).balances.tfsa;
+    const nonReg = bucketAccounts((accounts ?? [])).balances.nonReg;
     const totalPortfolio = rrsp + tfsa + nonReg || 500_000;
     const retirementYears = (params.lifeExpectancy ?? 90) - (params.retirementAge ?? 65);
 
@@ -896,9 +896,9 @@ function HistoricalScenariosTab() {
       const currentAge = member
         ? Math.floor((Date.now() - new Date(member.dateOfBirth).getTime()) / (365.25 * 24 * 3600 * 1000))
         : 45;
-      const rrspBalance = (accounts ?? []).filter(a => a.type === 'RRSP' || a.type === 'RRIF').reduce((s, a) => s + a.balance, 0);
-      const tfsaBalance = (accounts ?? []).filter(a => a.type === 'TFSA').reduce((s, a) => s + a.balance, 0);
-      const nonRegBalance = (accounts ?? []).filter((a) => isNonRegistered(a.type)).reduce((s, a) => s + a.balance, 0);
+      const rrspBalance = bucketAccounts((accounts ?? [])).balances.rrsp;
+      const tfsaBalance = bucketAccounts((accounts ?? [])).balances.tfsa;
+      const nonRegBalance = bucketAccounts((accounts ?? [])).balances.nonReg;
       const data = await apiFetch<RunResult>('/projections/historical-scenarios', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

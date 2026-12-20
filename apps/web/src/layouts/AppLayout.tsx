@@ -49,7 +49,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useQuery } from '@tanstack/react-query';
 import { useApi } from '../hooks/useApi';
 import { WhatIfDrawer } from '../components/WhatIfDrawer';
-import { isNonRegistered, totalContribution } from '../utils/accountTypes';
+import { bucketAccounts } from '@retiree-plan/shared';
 import { buildMemberPayload, toLiabilityEntries } from '../utils/buildProjectionPayload';
 
 const DRAWER_WIDTH = 260;
@@ -104,10 +104,10 @@ function GlobalWhatIfController() {
 
   const retirementAge: number = primaryMember?.retirementAge ?? 65;
 
-  const rrspTotal = useMemo(() => accounts.filter((a) => ['RRSP', 'RRIF'].includes(a.type)).reduce((s, a) => s + a.balance, 0), [accounts]);
-  const tfsaTotal = useMemo(() => accounts.filter((a) => a.type === 'TFSA').reduce((s, a) => s + a.balance, 0), [accounts]);
-  const nonRegTotal = useMemo(() => accounts.filter((a) => isNonRegistered(a.type)).reduce((s, a) => s + a.balance, 0), [accounts]);
-  const cashTotal = useMemo(() => accounts.filter((a) => a.type === 'CASH').reduce((s, a) => s + a.balance, 0), [accounts]);
+  const rrspTotal = useMemo(() => bucketAccounts(accounts).balances.rrsp, [accounts]);
+  const tfsaTotal = useMemo(() => bucketAccounts(accounts).balances.tfsa, [accounts]);
+  const nonRegTotal = useMemo(() => bucketAccounts(accounts).balances.nonReg, [accounts]);
+  const cashTotal = useMemo(() => bucketAccounts(accounts).balances.cash, [accounts]);
   const totalPortfolio = rrspTotal + tfsaTotal + nonRegTotal + cashTotal;
 
   const firstScenarioParams = useMemo<Record<string, any>>(() => {
@@ -144,8 +144,8 @@ function GlobalWhatIfController() {
       tfsaBalance: tfsaTotal,
       nonRegBalance: nonRegTotal,
       cashBalance: cashTotal,
-      rrspContribution: totalContribution(accounts, 'RRSP'),
-      tfsaContribution: totalContribution(accounts, 'TFSA'),
+      rrspContribution: bucketAccounts(accounts).contributions.rrsp,
+      tfsaContribution: bucketAccounts(accounts).contributions.tfsa,
       rrifConversionAge: p.rrifStartAge ?? 71,
       investSurplus: p.investSurplus ?? false,
     };

@@ -1,11 +1,11 @@
+import { isNonRegisteredType } from '@retiree-plan/shared';
+
 /**
  * The accounts form saves non-registered accounts as 'NON_REG', while the shared
- * schema, the OFX/CSV importers and the API use 'NON_REGISTERED'. Projections must
- * count both, or imported non-registered savings silently drop out of the plan.
+ * schema, the OFX/CSV importers and the API use 'NON_REGISTERED'. Both count.
+ * Pools for every type live in @retiree-plan/shared (accounts/engine-buckets).
  */
-export function isNonRegistered(type: string | null | undefined): boolean {
-  return type === 'NON_REG' || type === 'NON_REGISTERED';
-}
+export const isNonRegistered = isNonRegisteredType;
 
 /** Total yearly contribution across every account of one type (not just the first). */
 export function totalContribution(

@@ -77,4 +77,26 @@ describe('buildProjectionPayload', () => {
     expect(rowM1.rrspShare).toBeCloseTo(0, 6);
     expect(rowM2.rrspShare).toBeCloseTo(1, 6);
   });
+
+  it('counts locked-in and pension savings with RRSP savings', () => {
+    const payload = buildProjectionPayload(
+      {
+        members: [{ id: 'm1', name: 'Alex', province: 'ON', dateOfBirth: '1975-01-01', incomeSources: [] }],
+        accounts: [
+          { id: 'r', type: 'RRSP', balance: 10_000, annualContribution: 1_000 },
+          { id: 'l', type: 'LIRA', balance: 20_000 },
+          { id: 'p', type: 'PENSION', balance: 30_000, annualContribution: 4_000 },
+          { id: 'e', type: 'RESP', balance: 40_000 },
+          { id: 'c', type: 'CASH', balance: 5_000 },
+        ],
+      },
+      { lifeExpectancy: 90, retirementAge: 65, annualExpenses: 60_000 },
+    ) as any;
+
+    expect(payload.rrspBalance).toBe(60_000);
+    expect(payload.rrspContribution).toBe(5_000);
+    expect(payload.cashBalance).toBe(5_000);
+    const row = payload.memberTypeShareTimeline.find((r: any) => r.memberId === 'm1');
+    expect(row.rrspShare).toBeCloseTo(1, 6);
+  });
 });

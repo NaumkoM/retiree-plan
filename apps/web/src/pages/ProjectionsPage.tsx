@@ -53,7 +53,7 @@ function exportCsv(data: ProjectionYear[]) {
 
 import type { WaterfallYear } from '../components/charts/WaterfallChart';
 import { calcAge } from '../utils/age';
-import { isNonRegistered, totalContribution } from '../utils/accountTypes';
+import { bucketAccounts } from '@retiree-plan/shared';
 import { buildMemberPayload, toLiabilityEntries } from '../utils/buildProjectionPayload';
 
 function WaterfallSection({
@@ -202,25 +202,16 @@ export function ProjectionsPage() {
     const member = primaryMember;
     if (!member) return null;
     const currentAge = calcAge(member.dateOfBirth);
-    const rrsp    = household.accounts?.filter((a: any) => a.type === 'RRSP' || a.type === 'RRIF').reduce((s: number, a: any) => s + a.balance, 0) ?? 0;
-    const tfsa    = household.accounts?.filter((a: any) => a.type === 'TFSA').reduce((s: number, a: any) => s + a.balance, 0) ?? 0;
-    const nonReg  = household.accounts?.filter((a: any) => isNonRegistered(a.type)).reduce((s: number, a: any) => s + a.balance, 0) ?? 0;
-    const cashBal = household.accounts?.filter((a: any) => a.type === 'CASH').reduce((s: number, a: any) => s + a.balance, 0) ?? 0;
+    const buckets = bucketAccounts(household.accounts);
+    const rrsp    = buckets.balances.rrsp;
+    const tfsa    = buckets.balances.tfsa;
+    const nonReg  = buckets.balances.nonReg;
+    const cashBal = buckets.balances.cash;
 
-    // Compute weighted-average estimatedReturnRate per account type.
-    // When an account has null rate it is excluded from the average; if all are
-    // null for a type we pass undefined and the engine uses the scenario default.
-    const weightedRate = (accs: any[]): number | undefined => {
-      const rated = accs.filter((a: any) => a.estimatedReturnRate != null);
-      if (!rated.length) return undefined;
-      const totalBal = rated.reduce((s: number, a: any) => s + a.balance, 0);
-      if (totalBal <= 0) return rated[0].estimatedReturnRate as number;
-      return rated.reduce((s: number, a: any) => s + a.balance * a.estimatedReturnRate, 0) / totalBal;
-    };
-    const rrspRate   = weightedRate(household.accounts?.filter((a: any) => a.type === 'RRSP' || a.type === 'RRIF') ?? []);
-    const tfsaRate   = weightedRate(household.accounts?.filter((a: any) => a.type === 'TFSA') ?? []);
-    const nonRegRate = weightedRate(household.accounts?.filter((a: any) => isNonRegistered(a.type)) ?? []);
-    const cashRate   = weightedRate(household.accounts?.filter((a: any) => a.type === 'CASH') ?? []);
+    const rrspRate   = buckets.returnRates.rrsp;
+    const tfsaRate   = buckets.returnRates.tfsa;
+    const nonRegRate = buckets.returnRates.nonReg;
+    const cashRate   = buckets.returnRates.cash;
 
     // Collect income sources from ALL members, excluding CPP/OAS which the engine
     // models separately via benefit formulas.
@@ -263,8 +254,8 @@ export function ProjectionsPage() {
       cppStartAge: p.cppStartAge ?? 65, oasStartAge: p.oasStartAge ?? 65,
       rrspBalance: rrsp, tfsaBalance: tfsa, nonRegBalance: nonReg,
       cashBalance: cashBal,
-      rrspContribution: totalContribution(household.accounts, 'RRSP'),
-      tfsaContribution: totalContribution(household.accounts, 'TFSA'),
+      rrspContribution: buckets.contributions.rrsp,
+      tfsaContribution: buckets.contributions.tfsa,
       rrifConversionAge: p.rrifStartAge ?? 71,
       nonRegTaxDragRate: p.nonRegTaxDragRate ?? 0,
       investSurplus: p.investSurplus ?? false,
@@ -338,6 +329,14 @@ export function ProjectionsPage() {
     return markers;
   }, [scenarios, selectedScenarioId, expenseItems]);
 
+  // Balances the projection leaves out, so they never vanish without a word.
+  const accountNotes = useMemo(
+    () => bucketAccounts(household?.accounts).excluded.map((e, i) => ({
+      key: e.id ?? String(i), name: e.name ?? e.type, type: e.type, reason: e.reason,
+    })),
+    [household?.accounts],
+  );
+
   return (
     <Box>
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 3 }}>
@@ -379,6 +378,15 @@ export function ProjectionsPage() {
             </Grid>
           </Grid>
           {runError && <Alert severity="error" sx={{ mt: 2 }}>{runError}</Alert>}
+          {accountNotes.length > 0 && (
+            <Alert severity="info" sx={{ mt: 2 }}>
+              {accountNotes.map((note) => (
+                <div key={note.key}>
+                  <strong>{note.name}</strong> ({note.type}): {note.reason}
+                </div>
+              ))}
+            </Alert>
+          )}
         </CardContent>
       </Card>
 

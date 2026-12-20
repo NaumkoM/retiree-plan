@@ -1,4 +1,5 @@
-import { Controller, Get, Post, Put, Delete, Body, Param, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Put, Delete, Body, Param, UseGuards, BadRequestException } from '@nestjs/common';
+import { KNOWN_ACCOUNT_TYPES, isKnownAccountType } from '@retiree-plan/shared';
 import { AuthGuard } from '@nestjs/passport';
 import { AccountsService } from './accounts.service';
 
@@ -34,6 +35,7 @@ export class AccountsController {
       secondaryPercentage?: number | null;
     }>;
   }) {
+    assertKnownType(body.type);
     return this.accountsService.create(body);
   }
 
@@ -72,11 +74,21 @@ export class AccountsController {
       secondaryPercentage?: number | null;
     }>;
   }) {
+    if (body.type !== undefined) assertKnownType(body.type);
     return this.accountsService.update(id, body);
   }
 
   @Delete(':id')
   remove(@Param('id') id: string) {
     return this.accountsService.remove(id);
+  }
+}
+
+/** Refuse account types that no projection knows, so a typo can't silently drop a balance. */
+function assertKnownType(type: unknown): void {
+  if (!isKnownAccountType(type)) {
+    throw new BadRequestException(
+      `Unknown account type ${JSON.stringify(type)}. Use one of: ${KNOWN_ACCOUNT_TYPES.join(', ')}.`,
+    );
   }
 }
