@@ -1,0 +1,327 @@
+/**
+ * Household plan to projection input: the one module that turns a stored household
+ * (members, income, accounts, debts, expenses) and a scenario into the engine's
+ * CashFlowInput. Before it, each web page and outside callers built their own copy.
+ */
+import { bucketAccounts, engineBucketOf, type ExcludedAccount } from '@retiree-plan/shared';
+import type { CashFlowInput } from './cash-flow.js';
+
+/** Age in full years on a given day. */
+export function ageOn(dateOfBirth: string | Date, today: Date = new Date()): number {
+  const dob = new Date(dateOfBirth);
+  let age = today.getFullYear() - dob.getFullYear();
+  const monthDiff = today.getMonth() - dob.getMonth();
+  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < dob.getDate())) age--;
+  return age;
+}
+
+/** The stored household fields a projection reads. */
+export interface ProjectionHousehold {
+  members: any[];
+  accounts: any[];
+  liabilities?: any[] | null;
+}
+
+export interface HouseholdProjection {
+  input: CashFlowInput;
+  /** Balances the projection leaves out, with the reason to show the user. */
+  excludedAccounts: ExcludedAccount[];
+}
+
+const ENGINE_EXCLUDED_INCOME = new Set(['CPP', 'OAS']);
+
+/**
+ * Per-person fields for the projection: each member's own age, retirement
+ * age and CPP estimate, and their income sources. With these the engine pays
+ * CPP and OAS to each adult at their own age, taxes each person on their own
+ * income, and splits pension income between spouses.
+ *
+ * The primary member's retirement age is left to the scenario, so a page
+ * that varies retirementAge (Earliest Retirement) still drives it.
+ */
+export function buildMemberPayload(members: any[], primaryMemberId?: string, today: Date = new Date()) {
+  const list = (members ?? []).filter((m: any) => m?.id);
+  if (!list.length) return {};
+  return {
+    members: list.map((m: any) => ({
+      id: m.id,
+      name: m.name,
+      province: m.province,
+      ...(m.dateOfBirth ? { currentAge: ageOn(m.dateOfBirth, today) } : {}),
+      ...(m.id !== primaryMemberId && m.retirementAge != null ? { retirementAge: m.retirementAge } : {}),
+      ...(m.cppExpectedBenefit != null && m.cppExpectedBenefit > 0 ? { cppMonthlyAt65: m.cppExpectedBenefit } : {}),
+    })),
+    memberIncomeSources: list.flatMap((m: any) =>
+      (m.incomeSources ?? [])
+        .filter((src: any) => !ENGINE_EXCLUDED_INCOME.has(src.type))
+        .map((src: any) => ({
+          memberId: m.id,
+          type: src.type as string | undefined,
+          annualAmount: src.annualAmount as number,
+          startAge: src.startAge as number | undefined,
+          endAge: src.endAge as number | undefined,
+          indexToInflation: src.indexToInflation !== false,
+        })),
+    ),
+  };
+}
+
+/** Debt in the shape the projection engine expects (LiabilityEntry). */
+export interface LiabilityPayload {
+  name?: string;
+  balance: number;
+  interestRate: number;
+  annualPayment?: number;
+  payoffAge?: number;
+  interestDeductible?: boolean;
+  memberId?: string;
+}
+
+/**
+ * Maps the household's stored debts to the engine's LiabilityEntry list.
+ * Returns undefined when there are none, so the payload stays unchanged.
+ */
+export function toLiabilityEntries(liabilities: any[] | null | undefined): LiabilityPayload[] | undefined {
+  const list = (liabilities ?? []).filter((l) => l && Number(l.balance) > 0);
+  if (!list.length) return undefined;
+  return list.map((l) => ({
+    name: l.name,
+    balance: Number(l.balance),
+    interestRate: Number(l.interestRate ?? 0),
+    ...(l.annualPayment != null ? { annualPayment: Number(l.annualPayment) } : {}),
+    ...(l.payoffAge != null ? { payoffAge: Number(l.payoffAge) } : {}),
+    ...(l.interestDeductible ? { interestDeductible: true } : {}),
+    ...(l.memberId ? { memberId: l.memberId } : {}),
+  }));
+}
+
+export interface ProjectionExpense {
+  annualAmount: number;
+  startAge?: number | null;
+  endAge?: number | null;
+  indexToInflation?: boolean;
+}
+
+type AttributionMode = 'JOINT_UNSPECIFIED' | 'SINGLE_MEMBER' | 'JOINT_PERCENTAGE';
+
+interface AttributionHistoryEntry {
+  effectiveYear: number;
+  mode?: AttributionMode | string;
+  primaryMemberId?: string | null;
+  secondaryMemberId?: string | null;
+  primaryPercentage?: number | null;
+  secondaryPercentage?: number | null;
+}
+
+function resolveAccountSharesForYear(
+  account: any,
+  year: number,
+  memberIds: string[],
+): Record<string, number> {
+  if (!memberIds.length) return {};
+
+  const history = ((account.taxAttributionHistory ?? []) as AttributionHistoryEntry[])
+    .filter((h) => Number.isFinite(h.effectiveYear))
+    .sort((a, b) => a.effectiveYear - b.effectiveYear);
+
+  const active = [...history].reverse().find((h) => h.effectiveYear <= year);
+  const mode = (active?.mode ?? 'JOINT_UNSPECIFIED') as AttributionMode;
+  const equalShare = 1 / memberIds.length;
+  const shares = Object.fromEntries(memberIds.map((id) => [id, 0])) as Record<string, number>;
+
+  if (mode === 'SINGLE_MEMBER' && active?.primaryMemberId && memberIds.includes(active.primaryMemberId)) {
+    shares[active.primaryMemberId] = 1;
+    return shares;
+  }
+
+  if (mode === 'JOINT_PERCENTAGE' && active?.primaryMemberId && memberIds.includes(active.primaryMemberId)) {
+    const p1 = active.primaryPercentage ?? 0.5;
+    const p2 = active.secondaryPercentage ?? (1 - p1);
+    shares[active.primaryMemberId] = Math.max(0, p1);
+    if (active.secondaryMemberId && memberIds.includes(active.secondaryMemberId)) {
+      shares[active.secondaryMemberId] = Math.max(0, p2);
+    }
+    const total = Object.values(shares).reduce((s, v) => s + v, 0);
+    if (total > 0) {
+      for (const id of memberIds) shares[id] = shares[id] / total;
+      return shares;
+    }
+  }
+
+  for (const id of memberIds) shares[id] = equalShare;
+  return shares;
+}
+
+/**
+ * Builds the engine input for a household and one scenario's parameters, plus the
+ * accounts the projection leaves out. The one path from stored household data to a
+ * projection: the API's household projection routes and the web pages both use it.
+ * Returns null when the household has no members.
+ */
+export function buildHouseholdProjection(
+  household: ProjectionHousehold,
+  parsedParams: Record<string, any> | null | undefined,
+  expenseItems?: ProjectionExpense[] | null,
+  options: { today?: Date } = {},
+): HouseholdProjection | null {
+  const today = options.today ?? new Date();
+  const members = household.members ?? [];
+  if (!members.length) return null;
+
+  // Primary member = highest total income earner (drives currentAge / province)
+  const primaryMember = [...members].sort(
+    (a: any, b: any) =>
+      (b.incomeSources?.reduce((s: number, i: any) => s + i.annualAmount, 0) ?? 0) -
+      (a.incomeSources?.reduce((s: number, i: any) => s + i.annualAmount, 0) ?? 0),
+  )[0] as any;
+
+  if (!primaryMember) return null;
+
+  const p = parsedParams ?? {};
+  const currentAge = ageOn(primaryMember.dateOfBirth, today);
+  const currentYear = today.getFullYear();
+  const accounts = household.accounts ?? [];
+  const memberIds = members.map((m: any) => m.id).filter(Boolean);
+
+  const buckets = bucketAccounts(accounts);
+  const { rrsp, tfsa, nonReg, cash: cashBal } = buckets.balances;
+  const { rrsp: rrspRate, tfsa: tfsaRate, nonReg: nonRegRate, cash: cashRate } = buckets.returnRates;
+
+  const ENGINE_EXCLUDED = new Set(['CPP', 'OAS']);
+  const incomeSources = members.flatMap((m: any) =>
+    (m.incomeSources ?? [])
+      .filter((src: any) => !ENGINE_EXCLUDED.has(src.type))
+      .map((src: any) => ({
+        type: src.type as string | undefined,
+        annualAmount: src.annualAmount as number,
+        startAge: src.startAge as number | undefined,
+        endAge: src.endAge as number | undefined,
+        indexToInflation: src.indexToInflation !== false,
+      })),
+  );
+
+  const timelineYears = new Set<number>([currentYear]);
+  for (const account of accounts) {
+    for (const h of account.taxAttributionHistory ?? []) {
+      if (Number.isFinite(h.effectiveYear)) timelineYears.add(h.effectiveYear);
+    }
+  }
+
+  const rrspLike = (a: any) => engineBucketOf(a.type) === 'rrsp';
+  const tfsaLike = (a: any) => engineBucketOf(a.type) === 'tfsa';
+  const nonRegLike = (a: any) => engineBucketOf(a.type) === 'nonReg';
+  const cashLike = (a: any) => engineBucketOf(a.type) === 'cash';
+
+  const memberTypeShareTimeline = [...timelineYears]
+    .sort((a, b) => a - b)
+    .flatMap((year) => {
+      const typeBalances = {
+        rrsp: accounts.filter(rrspLike).reduce((s: number, a: any) => s + (a.balance ?? 0), 0),
+        tfsa: accounts.filter(tfsaLike).reduce((s: number, a: any) => s + (a.balance ?? 0), 0),
+        nonReg: accounts.filter(nonRegLike).reduce((s: number, a: any) => s + (a.balance ?? 0), 0),
+        cash: accounts.filter(cashLike).reduce((s: number, a: any) => s + (a.balance ?? 0), 0),
+      };
+
+      const totalsByMember = Object.fromEntries(
+        memberIds.map((id) => [id, { rrsp: 0, tfsa: 0, nonReg: 0, cash: 0 }]),
+      ) as Record<string, { rrsp: number; tfsa: number; nonReg: number; cash: number }>;
+
+      for (const account of accounts) {
+        const shares = resolveAccountSharesForYear(account, year, memberIds);
+        for (const id of memberIds) {
+          const weighted = (account.balance ?? 0) * (shares[id] ?? 0);
+          if (rrspLike(account)) totalsByMember[id].rrsp += weighted;
+          if (tfsaLike(account)) totalsByMember[id].tfsa += weighted;
+          if (nonRegLike(account)) totalsByMember[id].nonReg += weighted;
+          if (cashLike(account)) totalsByMember[id].cash += weighted;
+        }
+      }
+
+      return members.map((m: any) => ({
+        effectiveYear: year,
+        memberId: m.id,
+        memberName: m.name,
+        province: m.province,
+        rrspShare: typeBalances.rrsp > 0 ? totalsByMember[m.id].rrsp / typeBalances.rrsp : (memberIds.length ? 1 / memberIds.length : 0),
+        tfsaShare: typeBalances.tfsa > 0 ? totalsByMember[m.id].tfsa / typeBalances.tfsa : (memberIds.length ? 1 / memberIds.length : 0),
+        nonRegShare: typeBalances.nonReg > 0 ? totalsByMember[m.id].nonReg / typeBalances.nonReg : (memberIds.length ? 1 / memberIds.length : 0),
+        cashShare: typeBalances.cash > 0 ? totalsByMember[m.id].cash / typeBalances.cash : (memberIds.length ? 1 / memberIds.length : 0),
+      }));
+    });
+
+  const expenseEntries =
+    expenseItems && expenseItems.length > 0
+      ? expenseItems.map((e) => ({
+          annualAmount: e.annualAmount,
+          ...(e.startAge != null ? { startAge: e.startAge } : {}),
+          ...(e.endAge != null ? { endAge: e.endAge } : {}),
+          indexToInflation: e.indexToInflation !== false,
+        }))
+      : undefined;
+
+  const input = {
+    currentAge,
+    endAge: p.lifeExpectancy ?? 90,
+    province: primaryMember.province ?? 'ON',
+    employmentIncome: 0,
+    incomeSources,
+    ...buildMemberPayload(members, primaryMember.id, today),
+    memberTypeShareTimeline,
+    retirementAge: p.retirementAge ?? 65,
+    annualExpenses:
+      expenseItems && expenseItems.length > 0
+        ? expenseItems.reduce((s, e) => s + e.annualAmount, 0)
+        : p.annualExpenses ?? 60_000,
+    expenseEntries,
+    liabilities: toLiabilityEntries(household.liabilities),
+    inflationRate: p.inflationRate ?? 0.02,
+    nominalReturnRate: p.expectedReturnRate ?? 0.06,
+    cppStartAge: p.cppStartAge ?? 65,
+    oasStartAge: p.oasStartAge ?? 65,
+    rrspBalance: rrsp,
+    tfsaBalance: tfsa,
+    nonRegBalance: nonReg,
+    cashBalance: cashBal,
+    rrspContribution: buckets.contributions.rrsp,
+    tfsaContribution: buckets.contributions.tfsa,
+    rrifConversionAge: p.rrifStartAge ?? 71,
+    nonRegTaxDragRate: p.nonRegTaxDragRate ?? 0,
+    investSurplus: p.investSurplus ?? false,
+    cashSavingsRate: cashRate ?? p.cashSavingsRate ?? 0.025,
+    ...(rrspRate != null ? { rrspReturnRate: rrspRate } : {}),
+    ...(tfsaRate != null ? { tfsaReturnRate: tfsaRate } : {}),
+    ...(nonRegRate != null ? { nonRegReturnRate: nonRegRate } : {}),
+    ...(p.glidePathSteps?.length ? { glidePathSteps: p.glidePathSteps } : {}),
+    ...(p.spendingPhases?.length ? { spendingPhases: p.spendingPhases } : {}),
+    ...(p.provinceChanges?.length ? { provinceChanges: p.provinceChanges } : {}),
+    flexSpendingEnabled: p.flexSpending ?? false,
+    ...(p.flexFloor != null ? { flexSpendingFloor: p.flexFloor } : {}),
+    ...(p.flexCeiling != null ? { flexSpendingCeiling: p.flexCeiling } : {}),
+    withdrawalStrategy: p.withdrawalStrategy ?? 'oas-optimized',
+  } as CashFlowInput;
+  return { input, excludedAccounts: buckets.excluded };
+}
+
+/** The engine input alone, for callers that only need the payload. */
+export function buildProjectionPayload(
+  household: ProjectionHousehold,
+  parsedParams: Record<string, any> | null | undefined,
+  expenseItems?: ProjectionExpense[] | null,
+  options: { today?: Date } = {},
+): CashFlowInput | null {
+  return buildHouseholdProjection(household, parsedParams, expenseItems, options)?.input ?? null;
+}
+
+/** Scenario parameters are stored as a JSON string; an unreadable one means defaults. */
+export function parseScenarioParameters(raw: unknown): Record<string, any> {
+  if (raw == null) return {};
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+  return typeof raw === 'object' ? (raw as Record<string, any>) : {};
+}

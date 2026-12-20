@@ -1,11 +1,51 @@
-import { Controller, Post, Body, UseGuards } from '@nestjs/common';
+import { Controller, Post, Body, Param, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { ProjectionsService } from './projections.service';
+import { HouseholdProjectionService } from './household-projection.service';
+import { CurrentUser } from '../auth/current-user.decorator';
 
 @Controller('projections')
 @UseGuards(AuthGuard('jwt'))
 export class ProjectionsController {
-  constructor(private projectionsService: ProjectionsService) {}
+  constructor(
+    private projectionsService: ProjectionsService,
+    private householdProjections: HouseholdProjectionService,
+  ) {}
+
+  /**
+   * Run a household's own plan: the server builds the engine input from the stored
+   * household, its expenses and the scenario (first scenario when none is named).
+   * Returns the input it ran, the yearly projection and any balances left out.
+   */
+  @Post('household/:householdId/cash-flow')
+  runHouseholdProjection(
+    @CurrentUser() user: { id: string },
+    @Param('householdId') householdId: string,
+    @Body() body: { scenarioId?: string } = {},
+  ) {
+    return this.householdProjections.cashFlow(householdId, user.id, body?.scenarioId);
+  }
+
+  /** Monte Carlo on a household's own plan; volatility comes from the scenario. */
+  @Post('household/:householdId/monte-carlo')
+  runHouseholdMonteCarlo(
+    @CurrentUser() user: { id: string },
+    @Param('householdId') householdId: string,
+    @Body() body: { scenarioId?: string; trials?: number; seed?: number } = {},
+  ) {
+    return this.householdProjections.monteCarlo(householdId, user.id, body ?? {});
+  }
+
+  /** The engine input the server would run for a household, without running it. */
+  @Post('household/:householdId/input')
+  async householdProjectionInput(
+    @CurrentUser() user: { id: string },
+    @Param('householdId') householdId: string,
+    @Body() body: { scenarioId?: string } = {},
+  ) {
+    const built = await this.householdProjections.build(householdId, user.id, body?.scenarioId);
+    return { scenario: built.scenario, excludedAccounts: built.excludedAccounts, input: built.input };
+  }
 
   @Post('cash-flow')
   runProjection(@Body() body: any) {

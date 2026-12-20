@@ -50,7 +50,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useApi } from '../hooks/useApi';
 import { WhatIfDrawer } from '../components/WhatIfDrawer';
 import { bucketAccounts } from '@retiree-plan/shared';
-import { buildMemberPayload, toLiabilityEntries } from '../utils/buildProjectionPayload';
+import { buildProjectionPayload } from '../utils/buildProjectionPayload';
 
 const DRAWER_WIDTH = 260;
 const INSIGHT_COUNT_STORAGE_KEY = 'retiree-plan-insight-count';
@@ -117,39 +117,16 @@ function GlobalWhatIfController() {
     return raw as Record<string, any>;
   }, [scenarios]);
 
-  const ENGINE_EXCLUDED = useMemo(() => new Set(['CPP', 'OAS']), []);
-
+  // Same builder as the projections page and the API's household routes; the sidebar
+  // keeps its own retirement age (the primary member's) and the household's expense total.
   const projPayload = useMemo(() => {
     if (!hh || !primaryMember) return null;
-    const p = firstScenarioParams;
-    return {
-      currentAge,
-      endAge: p.lifeExpectancy ?? 90,
-      province: primaryMember.province ?? 'ON',
-      employmentIncome: 0,
-      incomeSources: (hh.members ?? []).flatMap((m: any) =>
-        (m.incomeSources ?? [])
-          .filter((src: any) => !ENGINE_EXCLUDED.has(src.type))
-          .map((src: any) => ({ type: src.type, annualAmount: src.annualAmount, startAge: src.startAge, endAge: src.endAge, indexToInflation: true })),
-      ),
+    return buildProjectionPayload(hh, {
+      ...firstScenarioParams,
       retirementAge,
-      annualExpenses: hh.annualExpenses ?? 60_000,
-      liabilities: toLiabilityEntries(hh.liabilities),
-      ...buildMemberPayload(hh.members ?? [], primaryMember?.id),
-      inflationRate: p.inflationRate ?? 0.02,
-      nominalReturnRate: p.expectedReturnRate ?? 0.06,
-      cppStartAge: p.cppStartAge ?? 65,
-      oasStartAge: p.oasStartAge ?? 65,
-      rrspBalance: rrspTotal,
-      tfsaBalance: tfsaTotal,
-      nonRegBalance: nonRegTotal,
-      cashBalance: cashTotal,
-      rrspContribution: bucketAccounts(accounts).contributions.rrsp,
-      tfsaContribution: bucketAccounts(accounts).contributions.tfsa,
-      rrifConversionAge: p.rrifStartAge ?? 71,
-      investSurplus: p.investSurplus ?? false,
-    };
-  }, [hh, primaryMember, currentAge, retirementAge, rrspTotal, tfsaTotal, nonRegTotal, cashTotal, firstScenarioParams, ENGINE_EXCLUDED, accounts]);
+      annualExpenses: firstScenarioParams.annualExpenses ?? hh.annualExpenses,
+    });
+  }, [hh, primaryMember, retirementAge, firstScenarioParams]);
 
   const { data: projData } = useQuery<any[]>({
     queryKey: ['dash-projection', hh?.id],

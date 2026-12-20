@@ -123,6 +123,86 @@ paths:
                 items:
                   $ref: '#/components/schemas/ProjectionYear'
 
+  /projections/household/{householdId}/cash-flow:
+    post:
+      summary: Run a household's own plan
+      description: >
+        The server builds the engine input from the stored household (members, income,
+        accounts, debts, expenses) and a scenario (the first one when scenarioId is omitted),
+        runs the projection, and returns the input, the years and any balances left out.
+      operationId: runHouseholdProjection
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: householdId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                scenarioId: { type: string }
+      responses:
+        '200':
+          description: Input, yearly projection and left-out accounts
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  scenario: { type: object, nullable: true, properties: { id: { type: string }, name: { type: string } } }
+                  excludedAccounts:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        name: { type: string }
+                        type: { type: string }
+                        balance: { type: number }
+                        reason: { type: string }
+                  input: { $ref: '#/components/schemas/CashFlowInput' }
+                  years: { type: array, items: { $ref: '#/components/schemas/ProjectionYear' } }
+        '404': { description: Household or scenario not found for this user }
+
+  /projections/household/{householdId}/monte-carlo:
+    post:
+      summary: Monte Carlo on a household's own plan
+      operationId: runHouseholdMonteCarlo
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: householdId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                scenarioId: { type: string }
+                trials: { type: integer, minimum: 100, maximum: 10000, default: 1000 }
+                seed: { type: integer }
+      responses:
+        '200': { description: Success rate and percentiles by year, plus left-out accounts }
+
+  /projections/household/{householdId}/input:
+    post:
+      summary: The engine input the server would run for a household
+      operationId: getHouseholdProjectionInput
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: householdId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                scenarioId: { type: string }
+      responses:
+        '200': { description: Scenario, input and left-out accounts }
+
   /projections/monte-carlo:
     post:
       summary: Run Monte Carlo simulation
