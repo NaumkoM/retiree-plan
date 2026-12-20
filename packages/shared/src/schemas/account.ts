@@ -1,5 +1,10 @@
 import { z } from 'zod';
+import type { KnownAccountType } from '../accounts/engine-buckets.js';
 
+/**
+ * Every account type the app accepts, including the legacy spellings the accounts form saves
+ * (`NON_REG`, `PENSION`). How each feeds a projection lives in accounts/engine-buckets.ts.
+ */
 export const ACCOUNT_TYPES = [
   'RRSP',
   'TFSA',
@@ -8,9 +13,11 @@ export const ACCOUNT_TYPES = [
   'LIF',
   'RRIF',
   'NON_REGISTERED',
+  'NON_REG',
+  'PENSION',
   'CORPORATE',
   'CASH',
-] as const;
+] as const satisfies readonly KnownAccountType[];
 
 export type AccountType = (typeof ACCOUNT_TYPES)[number];
 

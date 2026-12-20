@@ -1,5 +1,5 @@
 import { calcAge } from './age';
-import { isNonRegistered, totalContribution } from './accountTypes';
+import { bucketAccounts, engineBucketOf } from '@retiree-plan/shared';
 
 const ENGINE_EXCLUDED_INCOME = new Set(['CPP', 'OAS']);
 
@@ -155,23 +155,9 @@ export function buildProjectionPayload(
   const accounts = household.accounts ?? [];
   const memberIds = members.map((m: any) => m.id).filter(Boolean);
 
-  const rrsp    = accounts.filter((a: any) => a.type === 'RRSP' || a.type === 'RRIF').reduce((s: number, a: any) => s + a.balance, 0);
-  const tfsa    = accounts.filter((a: any) => a.type === 'TFSA').reduce((s: number, a: any) => s + a.balance, 0);
-  const nonReg  = accounts.filter((a: any) => isNonRegistered(a.type)).reduce((s: number, a: any) => s + a.balance, 0);
-  const cashBal = accounts.filter((a: any) => a.type === 'CASH').reduce((s: number, a: any) => s + a.balance, 0);
-
-  const weightedRate = (accs: any[]): number | undefined => {
-    const rated = accs.filter((a: any) => a.estimatedReturnRate != null);
-    if (!rated.length) return undefined;
-    const totalBal = rated.reduce((s: number, a: any) => s + a.balance, 0);
-    if (totalBal <= 0) return rated[0].estimatedReturnRate as number;
-    return rated.reduce((s: number, a: any) => s + a.balance * a.estimatedReturnRate, 0) / totalBal;
-  };
-
-  const rrspRate   = weightedRate(accounts.filter((a: any) => a.type === 'RRSP' || a.type === 'RRIF'));
-  const tfsaRate   = weightedRate(accounts.filter((a: any) => a.type === 'TFSA'));
-  const nonRegRate = weightedRate(accounts.filter((a: any) => isNonRegistered(a.type)));
-  const cashRate   = weightedRate(accounts.filter((a: any) => a.type === 'CASH'));
+  const buckets = bucketAccounts(accounts);
+  const { rrsp, tfsa, nonReg, cash: cashBal } = buckets.balances;
+  const { rrsp: rrspRate, tfsa: tfsaRate, nonReg: nonRegRate, cash: cashRate } = buckets.returnRates;
 
   const ENGINE_EXCLUDED = new Set(['CPP', 'OAS']);
   const incomeSources = members.flatMap((m: any) =>
@@ -193,10 +179,10 @@ export function buildProjectionPayload(
     }
   }
 
-  const rrspLike = (a: any) => a.type === 'RRSP' || a.type === 'RRIF';
-  const tfsaLike = (a: any) => a.type === 'TFSA';
-  const nonRegLike = (a: any) => isNonRegistered(a.type) || a.type === 'NON_REGISTERED';
-  const cashLike = (a: any) => a.type === 'CASH';
+  const rrspLike = (a: any) => engineBucketOf(a.type) === 'rrsp';
+  const tfsaLike = (a: any) => engineBucketOf(a.type) === 'tfsa';
+  const nonRegLike = (a: any) => engineBucketOf(a.type) === 'nonReg';
+  const cashLike = (a: any) => engineBucketOf(a.type) === 'cash';
 
   const memberTypeShareTimeline = [...timelineYears]
     .sort((a, b) => a - b)
@@ -268,8 +254,8 @@ export function buildProjectionPayload(
     tfsaBalance: tfsa,
     nonRegBalance: nonReg,
     cashBalance: cashBal,
-    rrspContribution: totalContribution(accounts, 'RRSP'),
-    tfsaContribution: totalContribution(accounts, 'TFSA'),
+    rrspContribution: buckets.contributions.rrsp,
+    tfsaContribution: buckets.contributions.tfsa,
     rrifConversionAge: p.rrifStartAge ?? 71,
     nonRegTaxDragRate: p.nonRegTaxDragRate ?? 0,
     investSurplus: p.investSurplus ?? false,

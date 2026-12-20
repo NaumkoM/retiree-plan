@@ -9,7 +9,7 @@ import type {
   PdfProjYear,
   PdfMcBand,
 } from '../components/PdfReport';
-import { isNonRegistered, totalContribution } from '../utils/accountTypes';
+import { bucketAccounts } from '@retiree-plan/shared';
 
 type ScenarioProjResult = {
   rows: PdfProjectionRow[];
@@ -48,14 +48,6 @@ export function usePlanExport(): {
     return new Date().getFullYear() - new Date(dob).getFullYear();
   }, []);
 
-  const weightedRate = useCallback((accs: any[]): number | undefined => {
-    const rated = accs.filter((a: any) => a.estimatedReturnRate != null);
-    if (!rated.length) return undefined;
-    const totalBal = rated.reduce((s: number, a: any) => s + a.balance, 0);
-    if (totalBal <= 0) return rated[0].estimatedReturnRate as number;
-    return rated.reduce((s: number, a: any) => s + a.balance * a.estimatedReturnRate, 0) / totalBal;
-  }, []);
-
   useEffect(() => {
     const hh = households?.[0];
     if (!hh || !hh.scenarios?.length) return;
@@ -68,14 +60,15 @@ export function usePlanExport(): {
 
       const currentAge = calcAge(primaryMember.dateOfBirth);
       const accounts: any[] = hh.accounts ?? [];
-      const rrsp    = accounts.filter((a) => a.type === 'RRSP' || a.type === 'RRIF').reduce((s: number, a) => s + a.balance, 0);
-      const tfsa    = accounts.filter((a) => a.type === 'TFSA').reduce((s: number, a) => s + a.balance, 0);
-      const nonReg  = accounts.filter((a) => isNonRegistered(a.type)).reduce((s: number, a) => s + a.balance, 0);
-      const cashBal = accounts.filter((a) => a.type === 'CASH').reduce((s: number, a) => s + a.balance, 0);
-      const rrspRate   = weightedRate(accounts.filter((a) => a.type === 'RRSP' || a.type === 'RRIF'));
-      const tfsaRate   = weightedRate(accounts.filter((a) => a.type === 'TFSA'));
-      const nonRegRate = weightedRate(accounts.filter((a) => isNonRegistered(a.type)));
-      const cashRate   = weightedRate(accounts.filter((a) => a.type === 'CASH'));
+      const buckets = bucketAccounts(accounts);
+      const rrsp    = buckets.balances.rrsp;
+      const tfsa    = buckets.balances.tfsa;
+      const nonReg  = buckets.balances.nonReg;
+      const cashBal = buckets.balances.cash;
+      const rrspRate   = buckets.returnRates.rrsp;
+      const tfsaRate   = buckets.returnRates.tfsa;
+      const nonRegRate = buckets.returnRates.nonReg;
+      const cashRate   = buckets.returnRates.cash;
 
       const ENGINE_EXCLUDED = new Set(['CPP', 'OAS']);
       const incomeSources = (hh.members ?? []).flatMap((m: any) =>
@@ -140,8 +133,8 @@ export function usePlanExport(): {
             tfsaBalance: tfsa,
             nonRegBalance: nonReg,
             cashBalance: cashBal,
-            rrspContribution: totalContribution(accounts, 'RRSP'),
-            tfsaContribution: totalContribution(accounts, 'TFSA'),
+            rrspContribution: buckets.contributions.rrsp,
+            tfsaContribution: buckets.contributions.tfsa,
             rrifConversionAge: p.rrifStartAge ?? 71,
             nonRegTaxDragRate: p.nonRegTaxDragRate ?? 0,
             investSurplus: p.investSurplus ?? false,

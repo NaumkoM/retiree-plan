@@ -15,7 +15,7 @@ import { useApi } from '../hooks/useApi';
 import { CashFlowChart } from '../components/charts/CashFlowChart';
 import type { ProjectionYear } from '../components/charts/CashFlowChart';
 import { calcAge } from '../utils/age';
-import { isNonRegistered, totalContribution } from '../utils/accountTypes';
+import { bucketAccounts } from '@retiree-plan/shared';
 import { buildMemberPayload, toLiabilityEntries } from '../utils/buildProjectionPayload';
 
 interface Household { id: string; name: string; members: any[]; accounts: any[]; scenarios?: any[]; }
@@ -211,14 +211,6 @@ export function EarliestRetirePage() {
 
   const currentAge = primaryMember ? calcAge(primaryMember.dateOfBirth) : 40;
 
-  const weightedRate = useCallback((accs: any[]): number | undefined => {
-    const rated = accs.filter((a: any) => a.estimatedReturnRate != null);
-    if (!rated.length) return undefined;
-    const totalBal = rated.reduce((s: number, a: any) => s + a.balance, 0);
-    if (totalBal <= 0) return rated[0].estimatedReturnRate as number;
-    return rated.reduce((s: number, a: any) => s + a.balance * a.estimatedReturnRate, 0) / totalBal;
-  }, []);
-
   const buildPayloadForAge = useCallback((retirementAge: number) => {
     if (!household || !selectedScenario) return null;
     const p = (() => {
@@ -230,14 +222,15 @@ export function EarliestRetirePage() {
     })();
 
     const accounts: any[] = household.accounts ?? [];
-    const rrsp    = accounts.filter((a) => a.type === 'RRSP' || a.type === 'RRIF').reduce((s: number, a) => s + a.balance, 0);
-    const tfsa    = accounts.filter((a) => a.type === 'TFSA').reduce((s: number, a) => s + a.balance, 0);
-    const nonReg  = accounts.filter((a) => isNonRegistered(a.type)).reduce((s: number, a) => s + a.balance, 0);
-    const cashBal = accounts.filter((a) => a.type === 'CASH').reduce((s: number, a) => s + a.balance, 0);
-    const rrspRate   = weightedRate(accounts.filter((a) => a.type === 'RRSP' || a.type === 'RRIF'));
-    const tfsaRate   = weightedRate(accounts.filter((a) => a.type === 'TFSA'));
-    const nonRegRate = weightedRate(accounts.filter((a) => isNonRegistered(a.type)));
-    const cashRate   = weightedRate(accounts.filter((a) => a.type === 'CASH'));
+    const buckets = bucketAccounts(accounts);
+    const rrsp    = buckets.balances.rrsp;
+    const tfsa    = buckets.balances.tfsa;
+    const nonReg  = buckets.balances.nonReg;
+    const cashBal = buckets.balances.cash;
+    const rrspRate   = buckets.returnRates.rrsp;
+    const tfsaRate   = buckets.returnRates.tfsa;
+    const nonRegRate = buckets.returnRates.nonReg;
+    const cashRate   = buckets.returnRates.cash;
 
     const ENGINE_EXCLUDED = new Set(['CPP', 'OAS']);
     // Income types that represent earned/employment income — must stop at (or before) retirement
@@ -292,8 +285,8 @@ export function EarliestRetirePage() {
       cppStartAge: Math.max(p.cppStartAge ?? 65, retirementAge),
       oasStartAge: Math.max(p.oasStartAge ?? 65, retirementAge),
       rrspBalance: rrsp, tfsaBalance: tfsa, nonRegBalance: nonReg, cashBalance: cashBal,
-      rrspContribution: totalContribution(accounts, 'RRSP'),
-      tfsaContribution: totalContribution(accounts, 'TFSA'),
+      rrspContribution: buckets.contributions.rrsp,
+      tfsaContribution: buckets.contributions.tfsa,
       rrifConversionAge: Math.max(p.rrifStartAge ?? 71, retirementAge),
       nonRegTaxDragRate: p.nonRegTaxDragRate ?? 0,
       investSurplus: p.investSurplus ?? false,
@@ -303,7 +296,7 @@ export function EarliestRetirePage() {
       ...(nonRegRate != null ? { nonRegReturnRate: nonRegRate } : {}),
       ...(p.glidePathSteps?.length ? { glidePathSteps: p.glidePathSteps } : {}),
     };
-  }, [household, selectedScenario, currentAge, lifeExpectancy, primaryMember, weightedRate, expenseItems]);
+  }, [household, selectedScenario, currentAge, lifeExpectancy, primaryMember, expenseItems]);
 
   const runSweep = useCallback(async () => {
     if (!selectedScenario || !household) {
