@@ -29,6 +29,7 @@ import { ReadinessGauge } from '../components/charts/ReadinessGauge';
 import { AssumptionsAuditDialog } from '../components/AssumptionsAuditDialog';
 import { DecisionReviewCard } from '../components/dashboard/DecisionReviewCard';
 import { useApi } from '../hooks/useApi';
+import { isNonRegistered, totalContribution } from '../utils/accountTypes';
 import { buildMemberPayload, toLiabilityEntries } from '../utils/buildProjectionPayload';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -1028,7 +1029,7 @@ export function DashboardPage() {
 
   const rrspTotal   = accounts.filter(a => ['RRSP', 'RRIF'].includes(a.type)).reduce((s, a) => s + a.balance, 0);
   const tfsaTotal   = accounts.filter(a => a.type === 'TFSA').reduce((s, a) => s + a.balance, 0);
-  const nonRegTotal = accounts.filter(a => a.type === 'NON_REG').reduce((s, a) => s + a.balance, 0);
+  const nonRegTotal = accounts.filter((a) => isNonRegistered(a.type)).reduce((s, a) => s + a.balance, 0);
   const cashTotal   = accounts.filter(a => a.type === 'CASH').reduce((s, a) => s + a.balance, 0);
   const totalPortfolio = accounts.reduce((s, a) => s + a.balance, 0);
   const totalIncome = (hh?.members ?? []).flatMap(m => m.incomeSources ?? []).reduce((s, i) => s + i.annualAmount, 0);
@@ -1074,8 +1075,8 @@ export function DashboardPage() {
       tfsaBalance:    tfsaTotal,
       nonRegBalance:  nonRegTotal,
       cashBalance:    cashTotal,
-      rrspContribution: accounts.find(a => a.type === 'RRSP')?.annualContribution ?? 0,
-      tfsaContribution: accounts.find(a => a.type === 'TFSA')?.annualContribution ?? 0,
+      rrspContribution: totalContribution(accounts, 'RRSP'),
+      tfsaContribution: totalContribution(accounts, 'TFSA'),
       rrifConversionAge: p.rrifStartAge ?? 71,
       investSurplus: p.investSurplus ?? false,
     };

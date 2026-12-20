@@ -9,6 +9,7 @@ import type {
   PdfProjYear,
   PdfMcBand,
 } from '../components/PdfReport';
+import { isNonRegistered, totalContribution } from '../utils/accountTypes';
 
 type ScenarioProjResult = {
   rows: PdfProjectionRow[];
@@ -69,11 +70,11 @@ export function usePlanExport(): {
       const accounts: any[] = hh.accounts ?? [];
       const rrsp    = accounts.filter((a) => a.type === 'RRSP' || a.type === 'RRIF').reduce((s: number, a) => s + a.balance, 0);
       const tfsa    = accounts.filter((a) => a.type === 'TFSA').reduce((s: number, a) => s + a.balance, 0);
-      const nonReg  = accounts.filter((a) => a.type === 'NON_REG').reduce((s: number, a) => s + a.balance, 0);
+      const nonReg  = accounts.filter((a) => isNonRegistered(a.type)).reduce((s: number, a) => s + a.balance, 0);
       const cashBal = accounts.filter((a) => a.type === 'CASH').reduce((s: number, a) => s + a.balance, 0);
       const rrspRate   = weightedRate(accounts.filter((a) => a.type === 'RRSP' || a.type === 'RRIF'));
       const tfsaRate   = weightedRate(accounts.filter((a) => a.type === 'TFSA'));
-      const nonRegRate = weightedRate(accounts.filter((a) => a.type === 'NON_REG'));
+      const nonRegRate = weightedRate(accounts.filter((a) => isNonRegistered(a.type)));
       const cashRate   = weightedRate(accounts.filter((a) => a.type === 'CASH'));
 
       const ENGINE_EXCLUDED = new Set(['CPP', 'OAS']);
@@ -139,8 +140,8 @@ export function usePlanExport(): {
             tfsaBalance: tfsa,
             nonRegBalance: nonReg,
             cashBalance: cashBal,
-            rrspContribution: accounts.find((a) => a.type === 'RRSP')?.annualContribution ?? 0,
-            tfsaContribution: accounts.find((a) => a.type === 'TFSA')?.annualContribution ?? 0,
+            rrspContribution: totalContribution(accounts, 'RRSP'),
+            tfsaContribution: totalContribution(accounts, 'TFSA'),
             rrifConversionAge: p.rrifStartAge ?? 71,
             nonRegTaxDragRate: p.nonRegTaxDragRate ?? 0,
             investSurplus: p.investSurplus ?? false,
