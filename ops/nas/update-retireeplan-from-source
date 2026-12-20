@@ -1,0 +1,171 @@
+#!/bin/sh
+# Rebuild RetireePlan on a self-hosted NAS from the newest source on GitHub, with a backup and a
+# way back. Use this instead of update-retireeplan when no published images are available (for
+# example when GitHub Actions cannot run for the account). It needs no registry sign-in.
+#
+# Run as root from the Compose project folder, by a nightly scheduled task or by hand:
+#     sudo ./update-retireeplan-from-source
+#
+# The project's compose.yaml builds the api and web services from ./src, for example
+#     build: {context: ./src, dockerfile: apps/api/Dockerfile}
+# and keeps the SQLite database in ./data. See ops/nas/README.md.
+#
+# 1. Ask GitHub for the newest commit on the branch. Stop here if it is the one already built,
+#    or one that failed before.
+# 2. Download that commit into ./src.next and build new images from it while the current ones
+#    keep running. Stop here, untouched, if the build fails.
+# 3. Stop the API, copy ./data to ./backups/<time>, swap ./src.next in as ./src, start the new
+#    images. The API applies any pending database migration as it starts.
+# 4. Wait for /api/health. If it never answers, put the data copy, the previous source and the
+#    previous images back, and remember the rejected commit so later runs skip it.
+#
+# Exit 0 when up to date or updated, non-zero otherwise, so the scheduler can email a failure.
+set -eu
+
+PROJECT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+cd "$PROJECT_DIR"
+
+REPO=${RETIREEPLAN_REPO:-NaumkoM/retiree-plan}
+BRANCH=${RETIREEPLAN_BRANCH:-main}
+HEALTH_TIMEOUT=${RETIREEPLAN_UPDATE_HEALTH_TIMEOUT:-300}
+KEEP_BACKUPS=${RETIREEPLAN_KEEP_BACKUPS:-7}
+STATE_DIR="$PROJECT_DIR/.update"
+LOCK="$STATE_DIR/lock"
+BUILT="$STATE_DIR/source-commit"
+REJECTED="$STATE_DIR/rejected-commit"
+
+log() { printf '%s update-retireeplan: %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"; }
+fail() { log "FAILED: $*"; exit 1; }
+
+compose() { docker compose --project-directory "$PROJECT_DIR" "$@"; }
+
+# The image name Compose gives a built service, for example retireeplan-api.
+service_image() { compose config --images "$1" 2>/dev/null | head -n 1; }
+
+running_id() {
+    container=$(compose ps --quiet "$1" 2>/dev/null | head -n 1)
+    [ -n "$container" ] || return 0
+    docker inspect --format '{{.Image}}' "$container" 2>/dev/null || true
+}
+
+api_healthy() {
+    compose exec -T api node -e \
+        "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" \
+        > /dev/null 2>&1
+}
+
+wait_healthy() {
+    waited=0
+    while [ "$waited" -lt "$HEALTH_TIMEOUT" ]; do
+        if api_healthy; then
+            return 0
+        fi
+        sleep 10
+        waited=$((waited + 10))
+    done
+    return 1
+}
+
+mkdir -p "$STATE_DIR"
+if ! mkdir "$LOCK" 2> /dev/null; then
+    fail "another update is running (remove $LOCK if it is not)"
+fi
+trap 'rmdir "$LOCK" 2> /dev/null || true' EXIT
+
+[ -d data ] || fail "no ./data folder here; run this from the RetireePlan project folder"
+[ -d src ] || fail "no ./src folder here; compose.yaml should build from ./src"
+
+LATEST=$(curl -fsSL -H 'Accept: application/vnd.github.sha' \
+    "https://api.github.com/repos/$REPO/commits/$BRANCH") || fail "could not ask GitHub for the newest commit"
+case "$LATEST" in
+    *[!0-9a-f]* | "") fail "GitHub's answer was not a commit id" ;;
+esac
+
+if [ -f "$BUILT" ] && [ "$(cat "$BUILT")" = "$LATEST" ]; then
+    log "up to date ($LATEST)"
+    exit 0
+fi
+if [ -f "$REJECTED" ] && [ "$(cat "$REJECTED")" = "$LATEST" ]; then
+    fail "commit $LATEST failed its health check before; waiting for a newer one"
+fi
+
+log "downloading $REPO at $LATEST"
+rm -rf src.next
+mkdir src.next
+if ! curl -fsSL "https://github.com/$REPO/archive/$LATEST.tar.gz" | tar -xz -C src.next --strip-components=1; then
+    rm -rf src.next
+    fail "could not download the source"
+fi
+
+API_IMAGE=$(service_image api)
+WEB_IMAGE=$(service_image web)
+[ -n "$API_IMAGE" ] && [ -n "$WEB_IMAGE" ] || fail "compose.yaml has no api or web service"
+OLD_API=$(running_id api)
+OLD_WEB=$(running_id web)
+
+log "building new images (this takes a while)"
+# Build from src.next under the usual names; the running containers keep their old images.
+mv src src.prev
+mv src.next src
+if ! compose build api web; then
+    rm -rf src
+    mv src.prev src
+    [ -n "$OLD_API" ] && docker tag "$OLD_API" "$API_IMAGE"
+    [ -n "$OLD_WEB" ] && docker tag "$OLD_WEB" "$WEB_IMAGE"
+    # Not marked rejected: a build can fail for a passing reason (network), so try again next run.
+    fail "the build failed; nothing was changed"
+fi
+
+STAMP=$(date '+%Y%m%d-%H%M%S')
+BACKUP="backups/$STAMP"
+log "stopping the API and copying ./data to ./$BACKUP"
+mkdir -p backups
+compose stop api || fail "could not stop the API"
+if ! cp -a data "$BACKUP"; then
+    rm -rf "$BACKUP" src
+    mv src.prev src
+    [ -n "$OLD_API" ] && docker tag "$OLD_API" "$API_IMAGE"
+    [ -n "$OLD_WEB" ] && docker tag "$OLD_WEB" "$WEB_IMAGE"
+    compose start api || true
+    fail "could not copy ./data; nothing was changed"
+fi
+
+log "starting the new images"
+# --force-recreate: when the new image matches the old one, Synology's Compose reports the
+# stopped API as "Running" and leaves it stopped.
+compose up -d --no-build --force-recreate api web || true
+
+if wait_healthy; then
+    printf '%s\n' "$LATEST" > "$BUILT"
+    rm -f "$REJECTED"
+    rm -rf src.prev
+    log "updated to $LATEST; backup in ./$BACKUP"
+    count=$(ls -1d backups/*/ 2> /dev/null | wc -l)
+    excess=$((count - KEEP_BACKUPS))
+    if [ "$excess" -gt 0 ]; then
+        ls -1d backups/*/ | sort | head -n "$excess" | while read -r old; do
+            rm -rf "$old"
+        done
+    fi
+    docker image prune --force > /dev/null 2>&1 || true
+    exit 0
+fi
+
+log "the new API did not report healthy within ${HEALTH_TIMEOUT}s; going back"
+compose logs --tail 40 api || true
+printf '%s\n' "$LATEST" > "$REJECTED"
+compose stop api web || true
+rm -rf src
+mv src.prev src
+if [ -z "$OLD_API" ] || [ -z "$OLD_WEB" ]; then
+    fail "no previous images were running to go back to; data copy is in ./$BACKUP"
+fi
+rm -rf data
+cp -a "$BACKUP" data || fail "could not put the data copy back; it is in ./$BACKUP"
+docker tag "$OLD_API" "$API_IMAGE"
+docker tag "$OLD_WEB" "$WEB_IMAGE"
+compose up -d --no-build --force-recreate api web || fail "could not start the previous images; data copy is in ./$BACKUP"
+if wait_healthy; then
+    fail "rolled back to the previous version with the data from before the update"
+fi
+fail "rolled back, but the previous API is not healthy either; data copy is in ./$BACKUP"

@@ -41,6 +41,23 @@ The newest seven backups are kept (`RETIREEPLAN_KEEP_BACKUPS` changes that).
    `/volume1/docker/retireeplan/update-retireeplan` (your project folder), with "Send run details by
    email" when the script terminates abnormally.
 
+## Without published images: rebuild from source
+
+When GitHub Actions cannot run for the account (for example a billing block), use
+`update-retireeplan-from-source` instead. It needs no registry sign-in and keeps the `build:` entries
+in `compose.yaml`. Each run asks GitHub for the newest commit on `main` and stops at "up to date" when
+that commit is already built. Otherwise it downloads the commit, builds new images while the current
+ones keep running, stops the API, copies `./data` to `./backups/<time>`, starts the new images and
+waits for `/api/health`. If the API never reports healthy it puts back the data copy, the previous
+`./src` and the previous images, and skips that commit until a newer one exists. A failed build
+changes nothing and is tried again on the next run.
+
+Install it next to `compose.yaml`:
+`sudo curl -fsSL -o update-retireeplan-from-source https://raw.githubusercontent.com/<owner>/retiree-plan/main/ops/nas/update-retireeplan-from-source && sudo chmod 755 update-retireeplan-from-source`,
+run `sudo ./update-retireeplan-from-source` once by hand, and schedule it as in step 5 above with
+the command `/volume1/docker/retireeplan/update-retireeplan-from-source`. A build takes about ten
+minutes on a Celeron J4125. `RETIREEPLAN_REPO` and `RETIREEPLAN_BRANCH` change where it reads from.
+
 ## Going back by hand
 
 Stop the project, replace `./data` with the backup you want from `./backups/`, and start it again.
