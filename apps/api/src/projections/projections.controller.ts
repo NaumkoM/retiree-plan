@@ -3,6 +3,8 @@ import { AuthGuard } from '@nestjs/passport';
 import { ProjectionsService } from './projections.service';
 import { HouseholdProjectionService } from './household-projection.service';
 import { CurrentUser } from '../auth/current-user.decorator';
+import { cashFlowInputSchema, monteCarloInputSchema } from '@retiree-plan/shared';
+import { checkProjectionInput } from './projection-contract';
 
 @Controller('projections')
 @UseGuards(AuthGuard('jwt'))
@@ -48,8 +50,8 @@ export class ProjectionsController {
   }
 
   @Post('cash-flow')
-  runProjection(@Body() body: any) {
-    return this.projectionsService.runProjection(body);
+  runProjection(@Body() body: unknown) {
+    return this.projectionsService.runProjection(checkProjectionInput(cashFlowInputSchema, body));
   }
 
   @Post('monte-carlo')
@@ -70,7 +72,7 @@ export class ProjectionsController {
       stdDevReturn: body.stdDevReturn ?? body.volatility ?? 0.12,
       trials: body.trials ?? body.numSimulations ?? 1000,
     };
-    return this.projectionsService.runMonteCarlo(normalized);
+    return this.projectionsService.runMonteCarlo(checkProjectionInput(monteCarloInputSchema, normalized));
   }
 
   @Post('backtest')

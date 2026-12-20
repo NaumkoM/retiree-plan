@@ -22,3 +22,4 @@ export * from './allocation/asset-allocation.js';
 export * from './insights/insights-engine.js';
 export * from './goals/goals-engine.js';
 export * from './projection/household-input.js';
+export * from './projection/input-contract.js';

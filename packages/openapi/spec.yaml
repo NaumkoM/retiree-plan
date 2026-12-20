@@ -322,50 +322,12 @@ components:
               province:
                 type: string
 
+    # Generated from the shared projection contract (ADR 0007); see projection-input.schema.json.
     CashFlowInput:
-      type: object
-      required: [currentAge, endAge, province, employmentIncome, retirementAge, annualExpenses]
-      properties:
-        currentAge:
-          type: integer
-        endAge:
-          type: integer
-        province:
-          type: string
-        employmentIncome:
-          type: number
-        retirementAge:
-          type: integer
-        annualExpenses:
-          type: number
-        inflationRate:
-          type: number
-        nominalReturnRate:
-          type: number
-        cppStartAge:
-          type: integer
-        oasStartAge:
-          type: integer
-        rrspBalance:
-          type: number
-        tfsaBalance:
-          type: number
-        nonRegBalance:
-          type: number
+      $ref: './projection-input.schema.json#/$defs/CashFlowInput'
 
     MonteCarloInput:
-      allOf:
-        - $ref: '#/components/schemas/CashFlowInput'
-        - type: object
-          properties:
-            trials:
-              type: integer
-            meanReturn:
-              type: number
-            stdDevReturn:
-              type: number
-            seed:
-              type: integer
+      $ref: './projection-input.schema.json#/$defs/MonteCarloInput'
 
     ProjectionYear:
       type: object
