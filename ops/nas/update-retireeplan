@@ -1,0 +1,149 @@
+#!/bin/sh
+# Install the newest RetireePlan images on a self-hosted NAS, with a backup and a way back.
+#
+# Run as root from the Compose project folder, by a nightly scheduled task or by hand:
+#     sudo ./update-retireeplan
+#
+# The project's compose.yaml must use published images for the api and web services, for example
+#     image: ghcr.io/<owner>/retiree-plan-api:latest
+#     image: ghcr.io/<owner>/retiree-plan-web:latest
+# (.github/workflows/container-release.yml publishes them each time main changes), and keep the
+# SQLite database in ./data. See ops/nas/README.md.
+#
+# 1. Pull both images. Stop here if neither changed, or if they are a pair rejected before.
+# 2. Stop the API and copy ./data to ./backups/<time>. Stop here, untouched, if the copy fails.
+# 3. Start the new images. The API applies any pending database migration as it starts.
+# 4. Wait for /api/health. If it never answers, put the data copy back, start the previous
+#    images again, and remember the rejected pair so later runs skip it until a newer one exists.
+#
+# Exit 0 when up to date or updated, non-zero otherwise, so the scheduler can email a failure.
+# No secret passes through this script: registry sign-in is a one-time `docker login ghcr.io`.
+set -eu
+
+PROJECT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+cd "$PROJECT_DIR"
+
+HEALTH_TIMEOUT=${RETIREEPLAN_UPDATE_HEALTH_TIMEOUT:-300}
+KEEP_BACKUPS=${RETIREEPLAN_KEEP_BACKUPS:-7}
+STATE_DIR="$PROJECT_DIR/.update"
+LOCK="$STATE_DIR/lock"
+
+log() { printf '%s update-retireeplan: %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"; }
+fail() { log "FAILED: $*"; exit 1; }
+
+compose() { docker compose --project-directory "$PROJECT_DIR" "$@"; }
+
+# The image reference a service is configured with, for example ghcr.io/owner/retiree-plan-api:latest.
+configured_image() { compose config --images "$1" 2>/dev/null | head -n 1; }
+
+# The image ID behind a reference on this machine, or empty.
+image_id() { docker image inspect --format '{{.Id}}' "$1" 2>/dev/null || true; }
+
+# The image ID a service's running container was started from, or empty.
+running_id() {
+    container=$(compose ps --quiet "$1" 2>/dev/null | head -n 1)
+    [ -n "$container" ] || return 0
+    docker inspect --format '{{.Image}}' "$container" 2>/dev/null || true
+}
+
+api_healthy() {
+    compose exec -T api node -e \
+        "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" \
+        > /dev/null 2>&1
+}
+
+wait_healthy() {
+    waited=0
+    while [ "$waited" -lt "$HEALTH_TIMEOUT" ]; do
+        if api_healthy; then
+            return 0
+        fi
+        sleep 10
+        waited=$((waited + 10))
+    done
+    return 1
+}
+
+mkdir -p "$STATE_DIR"
+if ! mkdir "$LOCK" 2> /dev/null; then
+    fail "another update is running (remove $LOCK if it is not)"
+fi
+trap 'rmdir "$LOCK" 2> /dev/null || true' EXIT
+
+[ -d data ] || fail "no ./data folder here; run this from the RetireePlan project folder"
+API_REF=$(configured_image api)
+WEB_REF=$(configured_image web)
+case "$API_REF" in
+    "") fail "compose.yaml has no image for the api service" ;;
+esac
+case "$WEB_REF" in
+    "") fail "compose.yaml has no image for the web service" ;;
+esac
+
+OLD_API=$(running_id api)
+OLD_WEB=$(running_id web)
+
+log "pulling $API_REF and $WEB_REF"
+compose pull --quiet api web || fail "could not pull the images (is this NAS signed in to ghcr.io?)"
+NEW_API=$(image_id "$API_REF")
+NEW_WEB=$(image_id "$WEB_REF")
+[ -n "$NEW_API" ] && [ -n "$NEW_WEB" ] || fail "pulled images not found locally"
+
+if [ "$NEW_API" = "$OLD_API" ] && [ "$NEW_WEB" = "$OLD_WEB" ]; then
+    log "up to date"
+    exit 0
+fi
+if [ -f "$STATE_DIR/rejected" ] && [ "$(cat "$STATE_DIR/rejected")" = "$NEW_API $NEW_WEB" ]; then
+    # Put the running pair back under the configured names, so a restart keeps using it.
+    [ -n "$OLD_API" ] && docker tag "$OLD_API" "$API_REF"
+    [ -n "$OLD_WEB" ] && docker tag "$OLD_WEB" "$WEB_REF"
+    fail "the newest images failed their health check before; waiting for a newer build"
+fi
+
+STAMP=$(date '+%Y%m%d-%H%M%S')
+BACKUP="backups/$STAMP"
+log "stopping the API and copying ./data to ./$BACKUP"
+mkdir -p backups
+compose stop api || fail "could not stop the API"
+if ! cp -a data "$BACKUP"; then
+    rm -rf "$BACKUP"
+    [ -n "$OLD_API" ] && docker tag "$OLD_API" "$API_REF"
+    [ -n "$OLD_WEB" ] && docker tag "$OLD_WEB" "$WEB_REF"
+    compose up -d api || true
+    fail "could not copy ./data; nothing was changed"
+fi
+
+log "starting the new images"
+compose up -d --no-build api web || true
+
+if wait_healthy; then
+    log "updated: api $NEW_API, web $NEW_WEB; backup in ./$BACKUP"
+    rm -f "$STATE_DIR/rejected"
+    # Keep the newest backups only.
+    count=$(ls -1d backups/*/ 2> /dev/null | wc -l)
+    excess=$((count - KEEP_BACKUPS))
+    if [ "$excess" -gt 0 ]; then
+        ls -1d backups/*/ | sort | head -n "$excess" | while read -r old; do
+            rm -rf "$old"
+        done
+    fi
+    docker image prune --force > /dev/null 2>&1 || true
+    exit 0
+fi
+
+log "the new API did not report healthy within ${HEALTH_TIMEOUT}s; going back"
+compose logs --tail 40 api || true
+printf '%s %s\n' "$NEW_API" "$NEW_WEB" > "$STATE_DIR/rejected"
+compose stop api web || true
+if [ -z "$OLD_API" ] || [ -z "$OLD_WEB" ]; then
+    fail "no previous images were running to go back to; data copy is in ./$BACKUP"
+fi
+rm -rf data
+cp -a "$BACKUP" data || fail "could not put the data copy back; it is in ./$BACKUP"
+docker tag "$OLD_API" "$API_REF"
+docker tag "$OLD_WEB" "$WEB_REF"
+compose up -d --no-build api web || fail "could not start the previous images; data copy is in ./$BACKUP"
+if wait_healthy; then
+    fail "rolled back to the previous images with the data from before the update"
+fi
+fail "rolled back, but the previous API is not healthy either; data copy is in ./$BACKUP"
