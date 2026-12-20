@@ -28,7 +28,7 @@ function getKey(): Buffer {
 export function encryptToken(plaintext: string): string {
   const key  = getKey();
   const iv   = crypto.randomBytes(IV_BYTES);
-  const cipher = crypto.createCipheriv(ALGORITHM, key, iv);
+  const cipher = crypto.createCipheriv(ALGORITHM, key, iv, { authTagLength: TAG_BYTES });
   const encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
   const tag = cipher.getAuthTag();
   return `${iv.toString('hex')}:${tag.toString('hex')}:${encrypted.toString('hex')}`;
@@ -68,7 +68,7 @@ export function decryptToken(stored: string): string {
     // Doesn't look like a properly-formatted ciphertext — treat as plain text.
     return stored;
   }
-  const decipher = crypto.createDecipheriv(ALGORITHM, key, iv);
+  const decipher = crypto.createDecipheriv(ALGORITHM, key, iv, { authTagLength: TAG_BYTES });
   decipher.setAuthTag(tag);
   try {
     return decipher.update(data) + decipher.final('utf8');

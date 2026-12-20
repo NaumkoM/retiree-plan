@@ -43,3 +43,10 @@ The release and Pages workflows come from upstream and run only on tag pushes, m
 or pushes to `docs/`. zizmor lists their findings (unpinned actions, broad permissions, an input
 interpolated into a shell step) without failing the check, so they stay identical to upstream.
 Harden them here if the fork starts publishing its own releases.
+
+## Accepted findings
+
+- **Containers run as root** (Semgrep `missing-user`, both Dockerfiles). The API image runs
+  `prisma migrate deploy` against a bind-mounted `./data` whose existing files are root-owned on
+  the NAS, so moving to a non-root user needs a one-time ownership change there first. nginx
+  already runs its workers as the `nginx` user. Revisit together with the NAS update script.
