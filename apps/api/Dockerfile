@@ -45,4 +45,7 @@ RUN mkdir -p /data
 
 EXPOSE 3000
 
+# Runs as root for now: the NAS bind-mounts ./data with root-owned files, so switching users
+# needs a one-time ownership change there first. Accepted in docs/security-scanning.md.
+# nosemgrep: dockerfile.security.missing-user.missing-user
 CMD ["sh", "-c", "npx prisma migrate deploy && node apps/api/dist/main.js"]

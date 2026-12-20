@@ -25,4 +25,7 @@ COPY apps/web/nginx.conf /etc/nginx/conf.d/default.conf
 
 EXPOSE 80
 
+# nginx:alpine runs its workers as the nginx user; the master needs root to bind port 80.
+# Accepted in docs/security-scanning.md.
+# nosemgrep: dockerfile.security.missing-user.missing-user
 CMD ["nginx", "-g", "daemon off;"]
