@@ -1,0 +1,54 @@
+name: Security
+
+# Open-source scanners, no paid GitHub features. Each job calls scripts/security-scan.mjs, which
+# pins the scanner versions; run the same command locally (see docs/security-scanning.md).
+# GitHub-hosted runners only: this repository is public, and a self-hosted runner on a public
+# repository would let anyone's pull request run code on that machine.
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  # Weekly, so new advisories against an unchanged lockfile still surface.
+  schedule:
+    - cron: "23 9 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    name: ${{ matrix.title }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - scanner: secrets
+            title: Secrets (gitleaks)
+          - scanner: deps
+            title: Dependencies (OSV-Scanner)
+          - scanner: code
+            title: Code (Semgrep)
+          - scanner: workflows
+            title: Workflows (zizmor)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # gitleaks reads every commit, not just the tip.
+          fetch-depth: ${{ matrix.scanner == 'secrets' && '0' || '1' }}
+      - name: Install zizmor
+        if: matrix.scanner == 'workflows'
+        run: python3 -m pip install --quiet --user "zizmor==$(node scripts/security-scan.mjs --zizmor-version)"
+      - name: Scan
+        env:
+          # zizmor's online audits read action metadata through the API.
+          GH_TOKEN: ${{ matrix.scanner == 'workflows' && github.token || '' }}
+        run: node scripts/security-scan.mjs ${{ matrix.scanner }}

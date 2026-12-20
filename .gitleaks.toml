@@ -1,0 +1,4 @@
+# gitleaks configuration: https://github.com/gitleaks/gitleaks#configuration
+# Keeps every default rule. Add an allowlist here, with a reason, only for a proven false positive.
+[extend]
+useDefault = true
