@@ -9,6 +9,7 @@
  */
 
 import { calculateTotalTax } from '../tax/canadian-tax.js';
+import { OAS_2024 } from '@retiree-plan/shared';
 
 export interface MeltdownInput {
   /** Current age */
@@ -66,7 +67,7 @@ export function optimizeRrspMeltdown(input: MeltdownInput): MeltdownResult {
     otherAnnualIncome,
     province,
     expectedReturn = 0.06,
-    oasClawbackThreshold = 90997,
+    oasClawbackThreshold = OAS_2024.clawbackThreshold,
   } = input;
 
   // Strategy: withdraw enough each year to fill up the income bracket

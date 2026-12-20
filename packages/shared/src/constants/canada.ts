@@ -167,3 +167,6 @@ export const LIF_MAXIMUM_WITHDRAWAL: Record<number, number> = {
  * Federal default is 55. AB allows 50.
  */
 export const LIRA_MINIMUM_UNLOCK_AGE = 55;
+
+/** Share of a capital gain that is taxable income. */
+export const CAPITAL_GAINS_INCLUSION_RATE = 0.5;
