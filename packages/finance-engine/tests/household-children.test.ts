@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { buildProjectionPayload, jointOwnerIdsOf } from '../src/projection/household-input';
-import { runCashFlowProjection } from '../src/projection/cash-flow.js';
+import { runCashFlowProjection, stepLiabilities } from '../src/projection/cash-flow.js';
 
 // Two parents and two young children, with savings that carry no recorded owner
 // (as when they are synced in from another app).
@@ -52,6 +52,25 @@ describe('children in a household plan', () => {
       .filter((m) => !m.memberId.startsWith('kid'))
       .reduce((s, m) => s + m.rrspWithdrawal + m.tfsaWithdrawal + m.nonRegWithdrawal + m.cashWithdrawal, 0);
     expect(parentDraw).toBeGreaterThan(0);
+  });
+
+  it('give the children no share of deductible interest on a household debt', () => {
+    const loan = { name: 'Investment loan', balance: 600_000, interestRate: 0.05, interestDeductible: true };
+    const y = stepLiabilities([loan], [600_000], 50, ['mum', 'dad', 'kid1', 'kid2'], ['mum', 'dad']);
+    expect(y.deductibleByMember.mum).toBeCloseTo(15_000, 2);
+    expect(y.deductibleByMember.dad).toBeCloseTo(15_000, 2);
+    expect(y.deductibleByMember.kid1).toBe(0);
+    expect(y.deductibleByMember.kid2).toBe(0);
+
+    // And through the whole projection: the children's taxes stay at nothing.
+    const payload = buildProjectionPayload(
+      { ...household, liabilities: [loan] }, params, null, { today },
+    ) as any;
+    for (const year of runCashFlowProjection(payload)) {
+      for (const kid of (year.memberBreakdown ?? []).filter((m) => m.memberId.startsWith('kid'))) {
+        expect(kid.tax).toBe(0);
+      }
+    }
   });
 
   it('still split evenly when no member has a birth date', () => {
