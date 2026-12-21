@@ -98,6 +98,8 @@ export function stepLiabilities(
   balances: number[],
   age: number,
   memberIds: string[],
+  /** Who shares deductible interest on a debt with no named member: the adults. */
+  sharedBy: string[] = memberIds,
 ): LiabilityYear {
   let payments = 0;
   let interestTotal = 0;
@@ -132,7 +134,9 @@ export function stepLiabilities(
         if (debt.memberId && memberIds.includes(debt.memberId)) {
           deductibleByMember[debt.memberId] += interestPaid;
         } else {
-          for (const id of memberIds) deductibleByMember[id] += interestPaid / memberIds.length;
+          const claimants = sharedBy.filter((id) => memberIds.includes(id));
+          const among = claimants.length ? claimants : memberIds;
+          for (const id of among) deductibleByMember[id] += interestPaid / among.length;
         }
       }
     }
@@ -904,6 +908,10 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
   const projectionYears = input.endAge - input.currentAge;
   const memberStartAge = (m: MemberDescriptor) => m.currentAge ?? input.currentAge;
   const adultCount = perMember ? members.filter((m) => memberStartAge(m) >= 18).length : 0;
+  // A household debt with no named member is the adults' (children claim no interest).
+  const debtSharers = perMember && adultCount > 0
+    ? members.filter((m) => memberStartAge(m) >= 18).map((m) => m.id)
+    : memberIdList;
 
   for (let age = input.currentAge; age <= input.endAge; age++) {
     const yearIndex = age - input.currentAge;
@@ -1100,7 +1108,7 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
     // ── Debts ─────────────────────────────────────────────────────────────────
     // Payments are cash going out like any other spending; deductible interest
     // (money borrowed to invest) lowers taxable and net income.
-    const debt = stepLiabilities(liabilities, liabilityBalances, age, memberIdList);
+    const debt = stepLiabilities(liabilities, liabilityBalances, age, memberIdList, debtSharers);
     const livingExpenses = expenses;
     expenses += debt.payments;
     const interestDeduction = debt.deductibleInterest;
