@@ -117,6 +117,7 @@ function resolveAccountSharesForYear(
   account: any,
   year: number,
   memberIds: string[],
+  jointOwnerIds: string[] = memberIds,
 ): Record<string, number> {
   if (!memberIds.length) return {};
 
@@ -126,7 +127,6 @@ function resolveAccountSharesForYear(
 
   const active = [...history].reverse().find((h) => h.effectiveYear <= year);
   const mode = (active?.mode ?? 'JOINT_UNSPECIFIED') as AttributionMode;
-  const equalShare = 1 / memberIds.length;
   const shares = Object.fromEntries(memberIds.map((id) => [id, 0])) as Record<string, number>;
 
   if (mode === 'SINGLE_MEMBER' && active?.primaryMemberId && memberIds.includes(active.primaryMemberId)) {
@@ -148,8 +148,24 @@ function resolveAccountSharesForYear(
     }
   }
 
-  for (const id of memberIds) shares[id] = equalShare;
+  // No recorded owner: the account belongs to the household's adults.
+  const owners = jointOwnerIds.filter((id) => memberIds.includes(id));
+  const splitAmong = owners.length ? owners : memberIds;
+  for (const id of splitAmong) shares[id] = 1 / splitAmong.length;
   return shares;
+}
+
+/**
+ * The members who share an account with no recorded owner: the adults, since
+ * children don't own the household's savings. A member without a birth date
+ * counts as an adult; with no adults at all, everyone shares.
+ */
+export function jointOwnerIdsOf(members: any[], today: Date = new Date()): string[] {
+  const ids = members.filter((m: any) => m?.id).map((m: any) => m.id as string);
+  const adults = members
+    .filter((m: any) => m?.id && (!m.dateOfBirth || ageOn(m.dateOfBirth, today) >= 18))
+    .map((m: any) => m.id as string);
+  return adults.length ? adults : ids;
 }
 
 /**
@@ -182,6 +198,7 @@ export function buildHouseholdProjection(
   const currentYear = today.getFullYear();
   const accounts = household.accounts ?? [];
   const memberIds = members.map((m: any) => m.id).filter(Boolean);
+  const jointOwnerIds = jointOwnerIdsOf(members, today);
 
   const buckets = bucketAccounts(accounts);
   const { rrsp, tfsa, nonReg, cash: cashBal } = buckets.balances;
@@ -227,7 +244,7 @@ export function buildHouseholdProjection(
       ) as Record<string, { rrsp: number; tfsa: number; nonReg: number; cash: number }>;
 
       for (const account of accounts) {
-        const shares = resolveAccountSharesForYear(account, year, memberIds);
+        const shares = resolveAccountSharesForYear(account, year, memberIds, jointOwnerIds);
         for (const id of memberIds) {
           const weighted = (account.balance ?? 0) * (shares[id] ?? 0);
           if (rrspLike(account)) totalsByMember[id].rrsp += weighted;
@@ -237,15 +254,18 @@ export function buildHouseholdProjection(
         }
       }
 
+      // A type with no balance yet is split evenly among the adults.
+      const evenShare = (id: string) =>
+        jointOwnerIds.includes(id) ? 1 / jointOwnerIds.length : 0;
       return members.map((m: any) => ({
         effectiveYear: year,
         memberId: m.id,
         memberName: m.name,
         province: m.province,
-        rrspShare: typeBalances.rrsp > 0 ? totalsByMember[m.id].rrsp / typeBalances.rrsp : (memberIds.length ? 1 / memberIds.length : 0),
-        tfsaShare: typeBalances.tfsa > 0 ? totalsByMember[m.id].tfsa / typeBalances.tfsa : (memberIds.length ? 1 / memberIds.length : 0),
-        nonRegShare: typeBalances.nonReg > 0 ? totalsByMember[m.id].nonReg / typeBalances.nonReg : (memberIds.length ? 1 / memberIds.length : 0),
-        cashShare: typeBalances.cash > 0 ? totalsByMember[m.id].cash / typeBalances.cash : (memberIds.length ? 1 / memberIds.length : 0),
+        rrspShare: typeBalances.rrsp > 0 ? totalsByMember[m.id].rrsp / typeBalances.rrsp : evenShare(m.id),
+        tfsaShare: typeBalances.tfsa > 0 ? totalsByMember[m.id].tfsa / typeBalances.tfsa : evenShare(m.id),
+        nonRegShare: typeBalances.nonReg > 0 ? totalsByMember[m.id].nonReg / typeBalances.nonReg : evenShare(m.id),
+        cashShare: typeBalances.cash > 0 ? totalsByMember[m.id].cash / typeBalances.cash : evenShare(m.id),
       }));
     });
 
