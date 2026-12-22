@@ -33,6 +33,8 @@ export const createAccountSchema = z.object({
   householdId: z.string().min(1),
   /** Adjusted cost basis for non-registered accounts (purchase price of holdings). */
   costBasis: z.number().min(0).nullable().default(null),
+  /** Dividends and interest a non-registered account paid over the last 12 months. */
+  annualInvestmentIncome: z.number().min(0).nullable().default(null),
   /** True if this RRSP was opened as a spousal RRSP. Only valid for RRSP type. */
   isSpousalRrsp: z.boolean().default(false),
   /** Member ID of the contributing spouse (claimant of the tax deduction). */

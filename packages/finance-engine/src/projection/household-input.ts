@@ -27,7 +27,25 @@ export interface HouseholdProjection {
   input: CashFlowInput;
   /** Balances the projection leaves out, with the reason to show the user. */
   excludedAccounts: ExcludedAccount[];
+  /** The member whose ages the plan counts in. */
+  primaryMemberId: string;
+  /** Assumptions the scenario or household leaves out, filled with `PROJECTION_DEFAULTS`. */
+  defaultsUsed: ProjectionDefaultName[];
 }
+
+/** What a projection assumes when neither the scenario nor the household says. */
+export const PROJECTION_DEFAULTS = {
+  retirementAge: 65,
+  lifeExpectancy: 90,
+  inflationRate: 0.02,
+  expectedReturnRate: 0.06,
+  cppStartAge: 65,
+  oasStartAge: 65,
+  annualExpenses: 60_000,
+  province: 'ON',
+} as const;
+
+export type ProjectionDefaultName = keyof typeof PROJECTION_DEFAULTS;
 
 const ENGINE_EXCLUDED_INCOME = new Set(['CPP', 'OAS']);
 
@@ -106,6 +124,19 @@ export function knownCostBasis(
 ): number | undefined {
   if (!accounts.some((a) => a.costBasis != null)) return undefined;
   return accounts.reduce((sum, a) => sum + (a.costBasis ?? a.balance ?? 0), 0);
+}
+
+/**
+ * Dividends and interest the non-registered accounts pay in a year, as a share of their balance,
+ * from the amount recorded on each account. Undefined when none is recorded.
+ */
+export function knownIncomeYield(
+  accounts: readonly { balance?: number | null; annualInvestmentIncome?: number | null }[],
+): number | undefined {
+  const paid = accounts.reduce((sum, a) => sum + (a.annualInvestmentIncome ?? 0), 0);
+  const balance = accounts.reduce((sum, a) => sum + (a.balance ?? 0), 0);
+  if (paid <= 0 || balance <= 0) return undefined;
+  return Math.round(Math.min(1, paid / balance) * 10_000) / 10_000;
 }
 
 /**
@@ -283,6 +314,16 @@ export function buildHouseholdProjection(
   const { rrsp: rrspRate, tfsa: tfsaRate, nonReg: nonRegRate, cash: cashRate } = buckets.returnRates;
 
   const nonRegCost = knownCostBasis(buckets.accounts.nonReg);
+  // The scenario's own rate comes first (0 means none), and a tax allowance already covers this tax.
+  const nonRegIncomeYield =
+    p.nonRegIncomeYield ?? (p.nonRegTaxDragRate ? undefined : knownIncomeYield(buckets.accounts.nonReg));
+
+  const defaultsUsed: ProjectionDefaultName[] = [];
+  const orDefault = <K extends ProjectionDefaultName>(name: K, value: any) => {
+    if (value != null && value !== '') return value;
+    defaultsUsed.push(name);
+    return PROJECTION_DEFAULTS[name];
+  };
 
   const ENGINE_EXCLUDED = new Set(['CPP', 'OAS']);
   const incomeSources = members.flatMap((m: any) =>
@@ -361,23 +402,23 @@ export function buildHouseholdProjection(
 
   const input = {
     currentAge,
-    endAge: p.lifeExpectancy ?? 90,
-    province: primaryMember.province ?? 'ON',
+    endAge: orDefault('lifeExpectancy', p.lifeExpectancy),
+    province: orDefault('province', primaryMember.province),
     employmentIncome: 0,
     incomeSources,
     ...buildMemberPayload(members, primaryMember.id, today),
     memberTypeShareTimeline,
-    retirementAge: p.retirementAge ?? 65,
+    retirementAge: orDefault('retirementAge', p.retirementAge),
     annualExpenses:
       expenseItems && expenseItems.length > 0
         ? expenseItems.reduce((s, e) => s + e.annualAmount, 0)
-        : p.annualExpenses ?? 60_000,
+        : orDefault('annualExpenses', p.annualExpenses),
     expenseEntries,
     liabilities: toLiabilityEntries(household.liabilities),
-    inflationRate: p.inflationRate ?? 0.02,
-    nominalReturnRate: p.expectedReturnRate ?? 0.06,
-    cppStartAge: p.cppStartAge ?? 65,
-    oasStartAge: p.oasStartAge ?? 65,
+    inflationRate: orDefault('inflationRate', p.inflationRate),
+    nominalReturnRate: orDefault('expectedReturnRate', p.expectedReturnRate),
+    cppStartAge: orDefault('cppStartAge', p.cppStartAge),
+    oasStartAge: orDefault('oasStartAge', p.oasStartAge),
     rrspBalance: rrsp,
     tfsaBalance: tfsa,
     nonRegBalance: nonReg,
@@ -400,11 +441,14 @@ export function buildHouseholdProjection(
     ...(p.flexFloor != null ? { flexSpendingFloor: p.flexFloor } : {}),
     ...(p.flexCeiling != null ? { flexSpendingCeiling: p.flexCeiling } : {}),
     withdrawalStrategy: p.withdrawalStrategy ?? 'oas-optimized',
-    ...(p.nonRegIncomeYield ? { nonRegIncomeYield: p.nonRegIncomeYield } : {}),
+    ...(p.withdrawalStrategy === 'custom' && p.withdrawalOrder?.length
+      ? { withdrawalOrder: p.withdrawalOrder }
+      : {}),
+    ...(nonRegIncomeYield ? { nonRegIncomeYield } : {}),
     properties: toPropertyEntries(household.realEstateProperties),
     ...(p.survivorCase ? { survivorCase: p.survivorCase } : {}),
   } as CashFlowInput;
-  return { input, excludedAccounts: buckets.excluded };
+  return { input, excludedAccounts: buckets.excluded, primaryMemberId: primaryMember.id, defaultsUsed };
 }
 
 /** The engine input alone, for callers that only need the payload. */

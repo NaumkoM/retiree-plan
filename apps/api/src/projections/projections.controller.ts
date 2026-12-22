@@ -1,7 +1,7 @@
 import { Controller, Post, Body, Param, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { ProjectionsService } from './projections.service';
-import { HouseholdProjectionService } from './household-projection.service';
+import { HouseholdProjectionService, type HouseholdQuestion } from './household-projection.service';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { cashFlowInputSchema, monteCarloInputSchema } from '@retiree-plan/shared';
 import { checkProjectionInput } from './projection-contract';
@@ -18,14 +18,15 @@ export class ProjectionsController {
    * Run a household's own plan: the server builds the engine input from the stored
    * household, its expenses and the scenario (first scenario when none is named).
    * Returns the input it ran, the yearly projection and any balances left out.
+   * `survivorCase` asks what happens if one adult dies early; nothing is stored.
    */
   @Post('household/:householdId/cash-flow')
   runHouseholdProjection(
     @CurrentUser() user: { id: string },
     @Param('householdId') householdId: string,
-    @Body() body: { scenarioId?: string } = {},
+    @Body() body: HouseholdQuestion = {},
   ) {
-    return this.householdProjections.cashFlow(householdId, user.id, body?.scenarioId);
+    return this.householdProjections.cashFlow(householdId, user.id, body ?? {});
   }
 
   /** Monte Carlo on a household's own plan; volatility comes from the scenario. */
@@ -33,9 +34,19 @@ export class ProjectionsController {
   runHouseholdMonteCarlo(
     @CurrentUser() user: { id: string },
     @Param('householdId') householdId: string,
-    @Body() body: { scenarioId?: string; trials?: number; seed?: number } = {},
+    @Body() body: HouseholdQuestion & { trials?: number; seed?: number } = {},
   ) {
     return this.householdProjections.monteCarlo(householdId, user.id, body ?? {});
+  }
+
+  /** Readiness score of a household's own plan; `seed` makes it repeatable. */
+  @Post('household/:householdId/readiness-score')
+  scoreHouseholdReadiness(
+    @CurrentUser() user: { id: string },
+    @Param('householdId') householdId: string,
+    @Body() body: HouseholdQuestion & { seed?: number } = {},
+  ) {
+    return this.householdProjections.readinessScore(householdId, user.id, body ?? {});
   }
 
   /**

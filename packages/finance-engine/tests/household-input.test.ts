@@ -120,6 +120,28 @@ describe('non-registered cost and contributions', () => {
     expect(knownCostBasis([])).toBeUndefined();
   });
 
+  it('taxes the dividends and interest recorded on non-registered accounts', () => {
+    const accounts = [
+      { ...nonReg, annualInvestmentIncome: 2_000 }, { ...nonReg, id: 'b', annualInvestmentIncome: null },
+      { ...nonReg, id: 'c', type: 'TFSA', annualInvestmentIncome: 9_000 },
+    ];
+    const yieldWith = (params: object, list: object[] = accounts) =>
+      buildProjectionPayload(household(list), params)!.nonRegIncomeYield;
+    expect(yieldWith({})).toBe(0.01);
+    expect(yieldWith({ nonRegIncomeYield: 0.03 })).toBe(0.03);
+    expect(yieldWith({ nonRegIncomeYield: 0 })).toBeUndefined();
+    expect(yieldWith({ nonRegTaxDragRate: 0.1 })).toBeUndefined();
+    expect(yieldWith({}, [nonReg])).toBeUndefined();
+  });
+
+  it('sends the withdrawal order only for the custom strategy', () => {
+    const withdrawalOrder = ['TFSA', 'RRSP', 'NON_REG'];
+    const order = (withdrawalStrategy: string) =>
+      buildProjectionPayload(household([nonReg]), { withdrawalStrategy, withdrawalOrder })!.withdrawalOrder;
+    expect(order('custom')).toEqual(withdrawalOrder);
+    expect(order('oas-optimized')).toBeUndefined();
+  });
+
   it('invests the yearly contribution, never more than the year leaves over', () => {
     const run = (annualContribution: number) => runCashFlowProjection(buildProjectionPayload(
       household([{ ...nonReg, annualContribution }]), { annualExpenses: 50_000, inflationRate: 0 },

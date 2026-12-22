@@ -57,7 +57,7 @@ describe('HouseholdProjectionService', () => {
   });
 
   it('runs the named scenario and returns the projection with its input', async () => {
-    const result = await service().cashFlow('h1', 'u1', 's2');
+    const result = await service().cashFlow('h1', 'u1', { scenarioId: 's2' });
     expect(result.scenario?.id).toBe('s2');
     expect(result.input.retirementAge).toBe(58);
     expect(result.years.length).toBeGreaterThan(10);
@@ -68,6 +68,33 @@ describe('HouseholdProjectionService', () => {
     expect(result.trials).toBe(100);
     expect(result.percentilesByYear.length).toBeGreaterThan(10);
     expect(result.excludedAccounts).toHaveLength(1);
+  });
+
+  it('asks what happens if one adult dies early, in every household run', async () => {
+    const survivorCase = { memberId: 'm2', lastAge: 65 };
+    const both = await service().cashFlow('h1', 'u1');
+    const alone = await service().cashFlow('h1', 'u1', { survivorCase });
+    expect(alone.input.survivorCase).toEqual(survivorCase);
+    expect(alone.years.at(-1)!.expenses).toBeLessThan(both.years.at(-1)!.expenses);
+    const trials = await service().monteCarlo('h1', 'u1', { survivorCase, trials: 100, seed: 7 });
+    const plain = await service().monteCarlo('h1', 'u1', { trials: 100, seed: 7 });
+    expect(trials.percentilesByYear.at(-1)).not.toEqual(plain.percentilesByYear.at(-1));
+    for (const wrong of [{ memberId: 'gone', lastAge: 65 }, { memberId: 'm2' }, 'm2']) {
+      await expect(service().cashFlow('h1', 'u1', { survivorCase: wrong })).rejects.toBeInstanceOf(BadRequestException);
+    }
+  });
+
+  it('scores readiness on the stored plan, the same each time for one seed', async () => {
+    const first = await service().readinessScore('h1', 'u1', { scenarioId: 's2', seed: 7 });
+    expect(first.scenario?.id).toBe('s2');
+    expect(first.score).toBeGreaterThan(0);
+    expect(await service().readinessScore('h1', 'u1', { scenarioId: 's2', seed: 7 })).toEqual(first);
+  });
+
+  it('says whose ages the plan counts in and which assumptions were filled in', async () => {
+    const { primaryMemberId, defaultsUsed } = await service().cashFlow('h1', 'u1', { scenarioId: 's1' });
+    expect(primaryMemberId).toBe('m1');
+    expect([...defaultsUsed].sort()).toEqual(['cppStartAge', 'expectedReturnRate', 'inflationRate', 'oasStartAge']);
   });
 
   it('ranks next moves on the stored plan and measures the rest on top of accepted ones', async () => {

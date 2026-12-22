@@ -91,6 +91,8 @@ export interface Account {
   cashPercent: number | null;
   /** Adjusted cost basis for non-registered accounts — used for ACB tracking and capital gains on withdrawal. */
   costBasis: number | null;
+  /** Dividends and interest a non-registered account paid over the last 12 months. Null = not recorded. */
+  annualInvestmentIncome: number | null;
   /** True if this RRSP account was opened as a spousal RRSP. */
   isSpousalRrsp: boolean;
   /** Member ID of the spouse who makes contributions (claimant of the deduction). */

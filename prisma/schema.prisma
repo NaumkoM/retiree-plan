@@ -124,6 +124,8 @@ model Account {
   cashPercent          Float?
   /// Adjusted cost base for non-registered accounts — used for capital gains tracking.
   costBasis            Float?
+  /// Dividends and interest a non-registered account paid over the last 12 months, taxed every year.
+  annualInvestmentIncome Float?
   /// True when this RRSP was funded by a spouse's contributions (spousal RRSP).
   isSpousalRrsp        Boolean   @default(false)
   /// HouseholdMember id of the person who made the contributions (spousal RRSP contributor).
