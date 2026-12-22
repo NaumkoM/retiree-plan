@@ -51,6 +51,8 @@ export class AccountsService {
     balance: number;
     annualContribution?: number;
     estimatedReturnRate?: number | null;
+    costBasis?: number | null;
+    annualInvestmentIncome?: number | null;
     equityPercent?: number | null;
     fixedIncomePercent?: number | null;
     alternativesPercent?: number | null;
@@ -79,6 +81,8 @@ export class AccountsService {
         balance: data.balance,
         annualContribution: data.annualContribution ?? 0,
         estimatedReturnRate: data.estimatedReturnRate ?? null,
+        costBasis: data.costBasis ?? null,
+        annualInvestmentIncome: data.annualInvestmentIncome ?? null,
         equityPercent: data.equityPercent ?? null,
         fixedIncomePercent: data.fixedIncomePercent ?? null,
         alternativesPercent: data.alternativesPercent ?? null,
@@ -132,6 +136,8 @@ export class AccountsService {
     balance?: number;
     annualContribution?: number;
     estimatedReturnRate?: number | null;
+    costBasis?: number | null;
+    annualInvestmentIncome?: number | null;
     equityPercent?: number | null;
     fixedIncomePercent?: number | null;
     alternativesPercent?: number | null;

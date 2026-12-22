@@ -8,8 +8,16 @@ import {
   UnknownMoveError,
   type HouseholdProjection,
 } from '@retiree-plan/finance-engine';
+import { survivorCaseSchema } from '@retiree-plan/shared';
 import { PrismaService } from '../prisma/prisma.service';
+import { checkProjectionInput } from './projection-contract';
 import { ProjectionsService } from './projections.service';
+
+/** One question about the stored plan: which scenario, and optionally one adult dying early. */
+export interface HouseholdQuestion {
+  scenarioId?: string | null;
+  survivorCase?: unknown;
+}
 
 /** A household's projection input for one scenario, with what it was built from. */
 export interface BuiltHouseholdProjection extends HouseholdProjection {
@@ -70,11 +78,24 @@ export class HouseholdProjectionService {
     };
   }
 
-  async cashFlow(householdId: string, userId: string, scenarioId?: string | null) {
-    const built = await this.build(householdId, userId, scenarioId);
+  /** The stored plan with the question's early death, if it asks about one. Nothing is stored. */
+  private async ask(householdId: string, userId: string, question: HouseholdQuestion) {
+    const built = await this.build(householdId, userId, question.scenarioId);
+    if (question.survivorCase == null) return built;
+    const survivorCase = checkProjectionInput(survivorCaseSchema, question.survivorCase);
+    if (!built.input.members?.some((member) => member.id === survivorCase.memberId)) {
+      throw new BadRequestException('survivorCase names someone who is not in this household.');
+    }
+    return { ...built, input: { ...built.input, survivorCase } };
+  }
+
+  async cashFlow(householdId: string, userId: string, question: HouseholdQuestion = {}) {
+    const built = await this.ask(householdId, userId, question);
     return {
       scenario: built.scenario,
       excludedAccounts: built.excludedAccounts,
+      primaryMemberId: built.primaryMemberId,
+      defaultsUsed: built.defaultsUsed,
       input: built.input,
       years: this.projections.runProjection(built.input),
     };
@@ -134,9 +155,9 @@ export class HouseholdProjectionService {
   async monteCarlo(
     householdId: string,
     userId: string,
-    options: { scenarioId?: string | null; trials?: number; seed?: number } = {},
+    options: HouseholdQuestion & { trials?: number; seed?: number } = {},
   ) {
-    const built = await this.build(householdId, userId, options.scenarioId);
+    const built = await this.ask(householdId, userId, options);
     const result = this.projections.runMonteCarlo({
       ...built.input,
       stdDevReturn: built.parameters.volatility ?? 0.12,
@@ -144,6 +165,21 @@ export class HouseholdProjectionService {
       ...(options.seed != null ? { seed: options.seed } : {}),
     } as any);
     return { scenario: built.scenario, excludedAccounts: built.excludedAccounts, ...result };
+  }
+
+  /** The readiness score of the stored plan; a seed makes its market trials repeatable. */
+  async readinessScore(
+    householdId: string,
+    userId: string,
+    options: HouseholdQuestion & { seed?: number } = {},
+  ) {
+    const built = await this.ask(householdId, userId, options);
+    const score = this.projections.computeReadinessScore({
+      ...built.input,
+      stdDevReturn: built.parameters.volatility ?? 0.12,
+      ...(options.seed != null ? { seed: options.seed } : {}),
+    } as any);
+    return { scenario: built.scenario, excludedAccounts: built.excludedAccounts, ...score };
   }
 }
 

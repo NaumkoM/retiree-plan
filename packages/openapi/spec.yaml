@@ -142,6 +142,7 @@ paths:
               type: object
               properties:
                 scenarioId: { type: string }
+                survivorCase: { $ref: '#/components/schemas/HouseholdSurvivorCase' }
       responses:
         '200':
           description: Input, yearly projection and left-out accounts
@@ -161,6 +162,11 @@ paths:
                         type: { type: string }
                         balance: { type: number }
                         reason: { type: string }
+                  primaryMemberId: { type: string, description: The member whose ages the plan counts in }
+                  defaultsUsed:
+                    type: array
+                    items: { type: string }
+                    description: Assumptions the scenario leaves out, filled with the projection's defaults
                   input: { $ref: '#/components/schemas/CashFlowInput' }
                   years: { type: array, items: { $ref: '#/components/schemas/ProjectionYear' } }
         '404': { description: Household or scenario not found for this user }
@@ -180,10 +186,32 @@ paths:
               type: object
               properties:
                 scenarioId: { type: string }
+                survivorCase: { $ref: '#/components/schemas/HouseholdSurvivorCase' }
                 trials: { type: integer, minimum: 100, maximum: 10000, default: 1000 }
                 seed: { type: integer }
       responses:
         '200': { description: Success rate and percentiles by year, plus left-out accounts }
+
+  /projections/household/{householdId}/readiness-score:
+    post:
+      summary: Readiness score of a household's own plan
+      operationId: scoreHouseholdReadiness
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: householdId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                scenarioId: { type: string }
+                survivorCase: { $ref: '#/components/schemas/HouseholdSurvivorCase' }
+                seed: { type: integer }
+      responses:
+        '200': { description: Score out of 100 with its parts and issues, plus left-out accounts }
+        '400': { description: The early death does not fit the household }
 
   /projections/household/{householdId}/next-moves:
     post:
@@ -400,6 +428,16 @@ components:
       bearerFormat: JWT
 
   schemas:
+    HouseholdSurvivorCase:
+      type: object
+      description: Ask what happens if one adult dies early. Nothing is stored.
+      required: [memberId, lastAge]
+      properties:
+        memberId: { type: string }
+        lastAge: { type: number }
+        spendingFactor: { type: number }
+        pensionShare: { type: number }
+        lifeInsurance: { type: number }
     PlanOutcome:
       type: object
       description: What a plan comes to, in today's dollars (differences leave out firstShortfallAge)

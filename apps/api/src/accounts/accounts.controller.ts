@@ -15,6 +15,8 @@ export class AccountsController {
     balance: number;
     annualContribution?: number;
     estimatedReturnRate?: number | null;
+    costBasis?: number | null;
+    annualInvestmentIncome?: number | null;
     equityPercent?: number | null;
     fixedIncomePercent?: number | null;
     alternativesPercent?: number | null;
@@ -56,6 +58,8 @@ export class AccountsController {
     balance?: number;
     annualContribution?: number;
     estimatedReturnRate?: number | null;
+    costBasis?: number | null;
+    annualInvestmentIncome?: number | null;
     equityPercent?: number | null;
     fixedIncomePercent?: number | null;
     alternativesPercent?: number | null;
