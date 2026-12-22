@@ -4,7 +4,7 @@
  * CashFlowInput. Before it, each web page and outside callers built their own copy.
  */
 import { bucketAccounts, engineBucketOf, type ExcludedAccount } from '@retiree-plan/shared';
-import type { CashFlowInput } from './cash-flow.js';
+import type { CashFlowInput, PropertyEntry } from './cash-flow.js';
 
 /** Age in full years on a given day. */
 export function ageOn(dateOfBirth: string | Date, today: Date = new Date()): number {
@@ -20,6 +20,7 @@ export interface ProjectionHousehold {
   members: any[];
   accounts: any[];
   liabilities?: any[] | null;
+  realEstateProperties?: any[] | null;
 }
 
 export interface HouseholdProjection {
@@ -105,6 +106,25 @@ export function knownCostBasis(
 ): number | undefined {
   if (!accounts.some((a) => a.costBasis != null)) return undefined;
   return accounts.reduce((sum, a) => sum + (a.costBasis ?? a.balance ?? 0), 0);
+}
+
+/**
+ * The household's property for the engine. Rent isn't taken from it: enter rent as a Rental
+ * income, which follows a person and their tax. A property with no purchase price is sold with
+ * no taxable gain.
+ */
+export function toPropertyEntries(properties: any[] | null | undefined): PropertyEntry[] | undefined {
+  const list = (properties ?? []).filter((p) => p && Number(p.currentValue) > 0);
+  if (!list.length) return undefined;
+  return list.map((p) => ({
+    name: p.name,
+    value: Number(p.currentValue),
+    annualAppreciation: Number(p.annualAppreciation ?? 0),
+    ...(p.sellAtAge != null ? { sellAtAge: Number(p.sellAtAge) } : {}),
+    ...(p.netProceedsPercent != null ? { netProceedsShare: Number(p.netProceedsPercent) } : {}),
+    ...(Number(p.purchasePrice) > 0 ? { costBasis: Number(p.purchasePrice) } : {}),
+    primaryResidence: p.propertyType === 'PRIMARY_RESIDENCE',
+  }));
 }
 
 export interface ProjectionExpense {
@@ -334,6 +354,8 @@ export function buildHouseholdProjection(
     ...(p.flexFloor != null ? { flexSpendingFloor: p.flexFloor } : {}),
     ...(p.flexCeiling != null ? { flexSpendingCeiling: p.flexCeiling } : {}),
     withdrawalStrategy: p.withdrawalStrategy ?? 'oas-optimized',
+    ...(p.nonRegIncomeYield ? { nonRegIncomeYield: p.nonRegIncomeYield } : {}),
+    properties: toPropertyEntries(household.realEstateProperties),
     ...(p.survivorCase ? { survivorCase: p.survivorCase } : {}),
   } as CashFlowInput;
   return { input, excludedAccounts: buckets.excluded };

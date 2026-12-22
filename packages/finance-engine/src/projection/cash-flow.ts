@@ -248,6 +248,22 @@ export interface SurvivorCase {
   lifeInsurance?: number;
 }
 
+/** A home or other property, in this year's value. */
+export interface PropertyEntry {
+  name?: string;
+  value: number;
+  /** Yearly change in value, inflation included. Default 0. */
+  annualAppreciation?: number;
+  /** The primary member's age when it is sold. Never, if omitted. */
+  sellAtAge?: number;
+  /** Part of the price that becomes savings, after costs and any next home. Default 0.95. */
+  netProceedsShare?: number;
+  /** What it cost, for the taxable gain on a sale. Defaults to `value`. */
+  costBasis?: number;
+  /** A principal residence is sold tax-free. Default false. */
+  primaryResidence?: boolean;
+}
+
 export interface CashFlowInput {
   /** Current age of primary member */
   currentAge: number;
@@ -323,6 +339,14 @@ export interface CashFlowInput {
    * once. Default: 0 (no drag — backwards compatible).
    */
   nonRegTaxDragRate?: number;
+  /**
+   * Interest, dividends and other income the non-registered account pays out
+   * each year, as a share of its balance (0.02 is 2%). It is part of the
+   * account's return, is reinvested at cost, and is taxed every year at full
+   * rates: right for interest and foreign dividends, a little high for eligible
+   * Canadian ones. Use this or `nonRegTaxDragRate`, not both. Default: 0.
+   */
+  nonRegIncomeYield?: number;
   /**
    * Portfolio return-rate glide path. Each step overrides `nominalReturnRate`
    * starting from the given age. Falls back to `nominalReturnRate` when no
@@ -408,6 +432,12 @@ export interface CashFlowInput {
   liabilities?: LiabilityEntry[];
   /** Projects the household with one spouse dying early. Default: both reach the end. */
   survivorCase?: SurvivorCase;
+  /**
+   * Property the household owns. Its value is reported as `propertyValue` and stays out of
+   * `totalNetWorth`, which is what can pay for spending; a sale moves its proceeds into the
+   * non-registered account.
+   */
+  properties?: PropertyEntry[];
 }
 
 /** Income types that stop at retirement when they have no end age. */
@@ -674,7 +704,8 @@ export type IncomeLineKind =
   | 'rrspWithdrawal'     // RRSP/RRIF draws, including the RRIF minimum
   | 'rrspDeduction'      // RRSP contributions while working (negative)
   | 'payrollDeduction'   // enhanced CPP and CPP2 paid at work (negative)
-  | 'capitalGain'        // taxable part of non-registered gains (inclusion applied)
+  | 'capitalGain'        // taxable part of non-registered and property gains (inclusion applied)
+  | 'investmentIncome'   // interest and dividends paid out by the non-registered account
   | 'deductibleInterest'; // interest on money borrowed to invest (negative)
 
 export interface IncomeLine {
@@ -1106,6 +1137,9 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
     tfsa   *= 1 + accountReturn(input.tfsaReturnRate);
     // Market value grows; ACB does not (unrealised gains accumulate)
     const nonRegGrowth = nonReg * nonRegRate; // growth this year
+    // Income paid out is reinvested, so it raises the cost as well as the value.
+    const nonRegIncome = nonReg * Math.max(0, input.nonRegIncomeYield ?? 0);
+    nonRegAcb += nonRegIncome;
     nonReg += nonRegGrowth;
     cash   *= 1 + cashSavingsRate;
     if (alone && yearIndex === lastYearTogether + 1) {
@@ -1120,6 +1154,24 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
     if (nonRegTaxDrag > 0) {
       nonReg -= nonRegTaxDrag;
     }
+
+    // ── Property ──────────────────────────────────────────────────────────────
+    let propertyValue = 0;
+    let propertySaleProceeds = 0;
+    let propertyGain = 0;
+    for (const property of input.properties ?? []) {
+      const value = property.value * Math.pow(1 + (property.annualAppreciation ?? 0), yearIndex);
+      if (property.sellAtAge == null || age < property.sellAtAge) {
+        propertyValue += value;
+      } else if (age === property.sellAtAge) {
+        propertySaleProceeds += value * (property.netProceedsShare ?? 0.95);
+        if (!property.primaryResidence) {
+          propertyGain += Math.max(0, value - (property.costBasis ?? property.value)) * CAPITAL_GAINS_INCLUSION_RATE;
+        }
+      }
+    }
+    nonReg += propertySaleProceeds;
+    nonRegAcb += propertySaleProceeds;
 
     // ── Income ────────────────────────────────────────────────────────────────
     let employmentIncome: number;
@@ -1333,6 +1385,7 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
     // minimum annual withdrawal whether or not income is needed. Each person's
     // part of the balance follows their own age.
     const rs: Record<string, number> = perMember ? sharesFor('rrspShare') : {};
+    const nonRegShares: Record<string, number> = members.length > 0 ? sharesFor('nonRegShare') : {};
     const minimumRateAt = (atAge: number) => (atAge >= rrifConversionAge ? getRRIFMinRate(atAge) : 0);
     const rrifMinimumRate = perMember
       ? members.reduce((sum, m) => sum + (rs[m.id] ?? 0) * minimumRateAt(memberYears[m.id].age), 0)
@@ -1357,6 +1410,8 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
       memberLine('oas', oasBenefitGross, memberOasGross),
       sharedLine('rrspWithdrawal', forcedRrspWithdrawal, rs),
       sharedLine('rrspDeduction', -rrspDeduction, rs),
+      sharedLine('investmentIncome', nonRegIncome, nonRegShares),
+      sharedLine('capitalGain', propertyGain, nonRegShares),
       memberLine('deductibleInterest', -interestDeduction, negated(debt.deductibleByMember)),
       payrollDeductionLine,
     ];
@@ -1445,7 +1500,8 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
         memberLine('cpp', cppIncome, memberCpp),
         sharedLine('rrspWithdrawal', rrspW, memberShares?.rrsp ?? {}),
         sharedLine('rrspDeduction', -rrspDeduction, memberShares?.rrsp ?? {}),
-        sharedLine('capitalGain', capitalGain, memberShares?.nonReg ?? {}),
+        sharedLine('capitalGain', capitalGain + propertyGain, nonRegShares),
+        sharedLine('investmentIncome', nonRegIncome, nonRegShares),
         memberLine('deductibleInterest', -interestDeduction, negated(debt.deductibleByMember)),
         payrollDeductionLine,
       ];
@@ -1690,6 +1746,9 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
       rrifMinimum: round(rrifMinimum),
       oasClawback: round(oasClawback),
       nonRegTaxDrag: round(nonRegTaxDrag),
+      nonRegIncome: round(nonRegIncome),
+      propertyValue: round(propertyValue),
+      propertySaleProceeds: round(propertySaleProceeds),
       appliedReturnRate: returnRate,
       spendingFactor,
       rrspContributionYear: round(rrspContribution),

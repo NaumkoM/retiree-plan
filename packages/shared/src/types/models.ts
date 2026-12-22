@@ -192,6 +192,12 @@ export interface ProjectionYear {
   oasClawback?: number;
   /** Annual tax drag applied to non-registered account growth */
   nonRegTaxDrag?: number;
+  /** Interest and dividends the non-registered account paid out, taxed this year and reinvested */
+  nonRegIncome?: number;
+  /** Value of the property still owned; not part of totalNetWorth */
+  propertyValue?: number;
+  /** What selling property added to savings this year */
+  propertySaleProceeds?: number;
   /** Nominal portfolio return rate actually used this year (glide path aware) */
   appliedReturnRate?: number;
   /** Spending step-down factor in effect this year */

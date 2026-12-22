@@ -32,6 +32,7 @@ export class HouseholdProjectionService {
         members: { include: { incomeSources: true } },
         accounts: { include: { taxAttributionHistory: { orderBy: { effectiveYear: 'asc' } } } },
         liabilities: { orderBy: { createdAt: 'asc' } },
+        realEstateProperties: { orderBy: { createdAt: 'asc' } },
         scenarios: { orderBy: { createdAt: 'asc' } },
       },
     });

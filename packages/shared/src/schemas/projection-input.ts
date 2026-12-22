@@ -59,6 +59,16 @@ export const memberDescriptorSchema = z.object({
   oasResidencyYears: nonNegative.max(100).optional(),
 });
 
+export const propertyEntrySchema = z.object({
+  name: z.string().optional(),
+  value: nonNegative,
+  annualAppreciation: rate.optional(),
+  sellAtAge: age.optional(),
+  netProceedsShare: share.optional(),
+  costBasis: nonNegative.optional(),
+  primaryResidence: z.boolean().optional(),
+});
+
 export const survivorCaseSchema = z.object({
   memberId: z.string().min(1),
   lastAge: age,
@@ -108,6 +118,7 @@ const cashFlowInputObject = z.object({
   nonRegContribution: nonNegative.optional(),
   rrifConversionAge: age.optional(),
   nonRegTaxDragRate: share.optional(),
+  nonRegIncomeYield: share.optional(),
   glidePathSteps: z.array(z.object({ age, returnRate: rate })).optional(),
   spendingPhases: z.array(z.object({ fromAge: age, factor: nonNegative.max(10) })).optional(),
   provinceChanges: z.array(z.object({ fromAge: age, province })).optional(),
@@ -126,6 +137,7 @@ const cashFlowInputObject = z.object({
   flexSpendingCeiling: nonNegative.optional(),
   liabilities: z.array(liabilityEntrySchema).optional(),
   survivorCase: survivorCaseSchema.optional(),
+  properties: z.array(propertyEntrySchema).optional(),
 });
 
 const monteCarloInputObject = cashFlowInputObject.extend({
