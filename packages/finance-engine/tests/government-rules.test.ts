@@ -3,8 +3,7 @@ import {
   calculateProvincialTax,
   calculateTotalTax,
   federalBasicPersonalAmount,
-  ontarioHealthPremium,
-  TAX_TABLE_YEAR,
+  ontarioHealthPremium
 } from '../src/tax/canadian-tax.js';
 import { calculatePayrollContributions } from '../src/tax/payroll.js';
 import { resolveTfsaAnnualLimit } from '../src/contributions/contribution-room.js';
@@ -94,7 +93,7 @@ describe('CPP and EI on pay', () => {
 describe('projection rules', () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date(`${TAX_TABLE_YEAR}-06-01T12:00:00Z`));
+    vi.setSystemTime(new Date('2026-06-01T12:00:00Z'));
   });
   afterEach(() => vi.useRealTimers());
 
@@ -127,10 +126,11 @@ describe('projection rules', () => {
     const rows = runCashFlowProjection(base);
     expect(at(rows, 74).oasIncome).toBeCloseTo(9_150, 0);
     expect(at(rows, 75).oasIncome).toBeCloseTo(9_150 * 1.1, 0);
-    vi.setSystemTime(new Date(`${TAX_TABLE_YEAR + 3}-06-01T12:00:00Z`));
+    vi.setSystemTime(new Date('2030-06-01T12:00:00Z'));
     const later = runCashFlowProjection({ ...base, currentAge: 65, retirementAge: 65, inflationRate: 0.02 })[0];
     expect(later.oasIncome).toBeCloseTo(9_150 * 1.02 ** 3, 0);
-    expect(later.cppIncome).toBeCloseTo(18_091.8 * 1.02 ** 3, 0);
+    // The latest CPP amount is still 2026's, so it is carried forward one year more.
+    expect(later.cppIncome).toBeCloseTo(18_091.8 * 1.02 ** 4, 0);
   });
 
   it('counts OAS itself in the income that claws it back', () => {

@@ -1,4 +1,4 @@
-import { CPP_FIGURES, OAS_FIGURES } from '@retiree-plan/shared';
+import { CPP_RULES, governmentFigures, OAS_RULES } from '@retiree-plan/shared';
 
 export interface CppBenefitInput {
   startAge: number;
@@ -10,10 +10,12 @@ export interface CppBenefitInput {
    */
   monthlyAt65?: number;
   /**
-   * Carries the published maximum forward from GOVERNMENT_FIGURES_YEAR, so the result is in the
+   * Carries the published maximum forward from the year it was published for, so the result is in the
    * dollars of a later year. Not applied to `monthlyAt65`, which is already in today's dollars.
    */
   indexFactor?: number;
+  /** Year whose published figures to use. Default: today's (see governmentFigures). */
+  year?: number;
 }
 
 export interface OasBenefitInput {
@@ -27,8 +29,10 @@ export interface OasBenefitInput {
   netIncome?: number;
   /** Age this year. From 75 the benefit is 10% higher. Omit for the 65-to-74 amount. */
   age?: number;
-  /** Carries the amount and the clawback threshold forward from GOVERNMENT_FIGURES_YEAR. */
+  /** Carries the amount and the clawback threshold forward from their year. */
   indexFactor?: number;
+  /** Year whose published figures to use. Default: today's (see governmentFigures). */
+  year?: number;
 }
 
 /**
@@ -37,22 +41,22 @@ export interface OasBenefitInput {
  * Deferred: increased by 0.7%/month after 65.
  */
 export function calculateCppBenefit(input: CppBenefitInput): number {
-  const { startAge, benefitFraction = 1.0, monthlyAt65, indexFactor = 1 } = input;
+  const { startAge, benefitFraction = 1.0, monthlyAt65, indexFactor = 1, year } = input;
   const annualAt65 =
     monthlyAt65 != null && Number.isFinite(monthlyAt65) && monthlyAt65 >= 0
       ? monthlyAt65 * 12
-      : CPP_FIGURES.maxMonthlyBenefitAt65 * 12 * benefitFraction * indexFactor;
+      : governmentFigures(year).cpp.maxMonthlyBenefitAt65 * 12 * benefitFraction * indexFactor;
   // CPP can start from 60 and gains nothing by waiting past 70.
-  const countedStart = Math.min(CPP_FIGURES.latestStartAge, Math.max(CPP_FIGURES.earliestStartAge, startAge));
+  const countedStart = Math.min(CPP_RULES.latestStartAge, Math.max(CPP_RULES.earliestStartAge, startAge));
   const monthsFromSixtyFive = (countedStart - 65) * 12;
 
   let adjustmentFactor: number;
   if (monthsFromSixtyFive < 0) {
     // Early — reduce
-    adjustmentFactor = 1 + monthsFromSixtyFive * CPP_FIGURES.earlyReductionPerMonth;
+    adjustmentFactor = 1 + monthsFromSixtyFive * CPP_RULES.earlyReductionPerMonth;
   } else {
     // Deferred — increase
-    adjustmentFactor = 1 + monthsFromSixtyFive * CPP_FIGURES.deferralIncreasePerMonth;
+    adjustmentFactor = 1 + monthsFromSixtyFive * CPP_RULES.deferralIncreasePerMonth;
   }
 
   return Math.round(annualAt65 * adjustmentFactor * 100) / 100;
@@ -73,11 +77,11 @@ export function cppWorkFactor(
   stopWorkAge: number,
   /** Age the pension starts, or of a death before that: earnings are averaged up to here. */
   averagedUntil: number,
-  workStartAge: number = CPP_FIGURES.assumedWorkStartAge,
+  workStartAge: number = CPP_RULES.assumedWorkStartAge,
 ): number {
-  const first = Math.max(CPP_FIGURES.contributionStartAge, workStartAge);
+  const first = Math.max(CPP_RULES.contributionStartAge, workStartAge);
   const averageOver = (untilAge: number) =>
-    Math.max(1, untilAge - CPP_FIGURES.contributionStartAge) * (1 - CPP_FIGURES.dropOutShare);
+    Math.max(1, untilAge - CPP_RULES.contributionStartAge) * (1 - CPP_RULES.dropOutShare);
   const earnedShare = (stop: number, until: number) =>
     Math.min(1, Math.max(0, Math.min(stop, until) - first) / averageOver(until));
   const expected = earnedShare(65, 65);
@@ -91,8 +95,10 @@ export interface CppSurvivorInput {
   ownCpp: number;
   /** What the late spouse's CPP would have been at 65, in this year's dollars. */
   spouseCppAt65: number;
-  /** Carries the published figures forward from GOVERNMENT_FIGURES_YEAR. */
+  /** Carries the published figures forward from the year they were published for. */
   indexFactor?: number;
+  /** Year whose published figures to use. Default: today's (see governmentFigures). */
+  year?: number;
 }
 
 /**
@@ -101,14 +107,14 @@ export interface CppSurvivorInput {
  * Service Canada's exact combined formula is not reproduced; the cap stands in for it.
  */
 export function calculateCppSurvivorPension(input: CppSurvivorInput): number {
-  const { age, ownCpp, spouseCppAt65, indexFactor = 1 } = input;
+  const { age, ownCpp, spouseCppAt65, indexFactor = 1, year } = input;
   if (spouseCppAt65 <= 0) return 0;
   const full = age >= 65
-    ? spouseCppAt65 * CPP_FIGURES.survivorShareFrom65
-    : spouseCppAt65 * CPP_FIGURES.survivorShareUnder65
-      + CPP_FIGURES.survivorFlatMonthlyUnder65 * 12 * indexFactor;
+    ? spouseCppAt65 * CPP_RULES.survivorShareFrom65
+    : spouseCppAt65 * CPP_RULES.survivorShareUnder65
+      + governmentFigures(year).cpp.survivorFlatMonthlyUnder65 * 12 * indexFactor;
   if (ownCpp <= 0) return full;
-  return Math.min(full, Math.max(0, CPP_FIGURES.maxMonthlyBenefitAt65 * 12 * indexFactor - ownCpp));
+  return Math.min(full, Math.max(0, governmentFigures(year).cpp.maxMonthlyBenefitAt65 * 12 * indexFactor - ownCpp));
 }
 
 /**
@@ -116,28 +122,29 @@ export function calculateCppSurvivorPension(input: CppSurvivorInput): number {
  * Includes clawback (recovery tax) calculation.
  */
 export function calculateOasBenefit(input: OasBenefitInput): number {
-  const { startAge, yearsOfResidency = 40, netIncome = 0, age, indexFactor = 1 } = input;
+  const { startAge, yearsOfResidency = 40, netIncome = 0, age, indexFactor = 1, year } = input;
+  const { oas } = governmentFigures(year);
 
   // Residency proration
   const residencyFraction = Math.min(
     1,
-    Math.max(0, yearsOfResidency) / OAS_FIGURES.yearsForFullOAS,
+    Math.max(0, yearsOfResidency) / OAS_RULES.yearsForFullOAS,
   );
 
-  if (yearsOfResidency < OAS_FIGURES.minimumYearsForOAS) return 0;
+  if (yearsOfResidency < OAS_RULES.minimumYearsForOAS) return 0;
 
   // Deferral adjustment
-  const monthsDeferred = Math.max(0, (Math.min(startAge, OAS_FIGURES.latestStartAge) - 65) * 12);
-  const deferralFactor = 1 + monthsDeferred * OAS_FIGURES.deferralIncreasePerMonth;
+  const monthsDeferred = Math.max(0, (Math.min(startAge, OAS_RULES.latestStartAge) - 65) * 12);
+  const deferralFactor = 1 + monthsDeferred * OAS_RULES.deferralIncreasePerMonth;
 
-  const ageFactor = age != null && age >= 75 ? 1 + OAS_FIGURES.increaseAt75 : 1;
+  const ageFactor = age != null && age >= 75 ? 1 + OAS_RULES.increaseAt75 : 1;
 
   const annualBenefit =
-    OAS_FIGURES.maxMonthlyBenefit * 12 * residencyFraction * deferralFactor * ageFactor * indexFactor;
+    oas.maxMonthlyBenefit * 12 * residencyFraction * deferralFactor * ageFactor * indexFactor;
 
   // Clawback
   const clawbackAmount =
-    Math.max(0, netIncome - OAS_FIGURES.clawbackThreshold * indexFactor) * OAS_FIGURES.clawbackRate;
+    Math.max(0, netIncome - oas.clawbackThreshold * indexFactor) * OAS_RULES.clawbackRate;
 
   return Math.round(Math.max(0, annualBenefit - clawbackAmount) * 100) / 100;
 }

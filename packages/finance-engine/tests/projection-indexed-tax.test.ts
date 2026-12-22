@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { calculateTotalTax, ontarioHealthPremium, TAX_TABLE_YEAR } from '../src/tax/canadian-tax.js';
+import { calculateTotalTax, ontarioHealthPremium } from '../src/tax/canadian-tax.js';
 import {
   runCashFlowProjection,
   taxMembersWithPensionSplitting,
@@ -62,7 +62,7 @@ describe('projection with indexed tax brackets', () => {
   describe('when the plan starts in the tables year', () => {
     beforeEach(() => {
       vi.useFakeTimers();
-      vi.setSystemTime(new Date(`${TAX_TABLE_YEAR}-06-01T12:00:00Z`));
+      vi.setSystemTime(new Date('2026-06-01T12:00:00Z'));
     });
 
     it('keeps tax on a steady real salary steady in real terms', () => {
@@ -99,14 +99,14 @@ describe('projection with indexed tax brackets', () => {
 
   it('carries the tables forward to the current year first', () => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date(`${TAX_TABLE_YEAR + 2}-06-01T12:00:00Z`));
+    vi.setSystemTime(new Date('2029-06-01T12:00:00Z'));
     const years = runCashFlowProjection(worker);
     expect(years[0].totalTax).toBeCloseTo(calculateTotalTax(120_000, 'ON', Math.pow(1.03, 2)).totalTax, 0);
   });
 
   it('never carries the tables backwards', () => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date(`${TAX_TABLE_YEAR - 1}-06-01T12:00:00Z`));
+    vi.setSystemTime(new Date('2025-06-01T12:00:00Z'));
     const years = runCashFlowProjection(worker);
     expect(years[0].totalTax).toBeCloseTo(calculateTotalTax(120_000, 'ON').totalTax, 0);
   });

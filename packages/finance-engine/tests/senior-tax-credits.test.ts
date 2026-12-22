@@ -2,13 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   calculateTotalTax,
   seniorCreditAmount,
-  FEDERAL_SENIOR_CREDITS,
-  PROVINCIAL_SENIOR_CREDITS,
-  TAX_TABLE_YEAR,
+  federalSeniorCredits,
 } from '../src/tax/canadian-tax.js';
+import { provincialFigures } from '../src/tax/provincial-figures.js';
 import { runCashFlowProjection, taxMembersWithPensionSplitting } from '../src/projection/cash-flow.js';
 
-const fed = FEDERAL_SENIOR_CREDITS;
+const fed = federalSeniorCredits(2026);
+const PROVINCIAL_SENIOR_CREDITS = provincialFigures(2026).seniorCredits;
 const on = PROVINCIAL_SENIOR_CREDITS.ON!;
 // Value of the full age amount and full pension amount in Ontario.
 const AGE_CREDIT_ON = fed.ageAmount * 0.14 + on.ageAmount * 0.0505;
@@ -86,7 +86,7 @@ describe('calculateTotalTax with senior credits', () => {
 describe('projection with senior credits', () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date(`${TAX_TABLE_YEAR}-06-01T12:00:00Z`));
+    vi.setSystemTime(new Date('2026-06-01T12:00:00Z'));
   });
   afterEach(() => vi.useRealTimers());
 

@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import YahooFinance from 'yahoo-finance2';
 import {
-  CPP_FIGURES, FEDERAL_BASIC_PERSONAL_AMOUNT, GOVERNMENT_FIGURES_YEAR, OAS_FIGURES, RRSP_FIGURES, TFSA_ANNUAL_LIMITS,
+  governmentFigures, TFSA_ANNUAL_LIMITS,
 } from '@retiree-plan/shared';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -359,19 +359,20 @@ export class MarketDataService {
   }
 
   getCurrentAssumptions() {
+    const figures = governmentFigures();
     return {
       equity: { expectedReturn: 0.07, label: 'Canadian Equity (TSX Composite)' },
       fixedIncome: { expectedReturn: 0.035, label: '10-Year GoC Bond' },
       alternatives: { expectedReturn: 0.055, label: 'Real Estate / REITs' },
       cash: { expectedReturn: 0.025, label: 'HISA / GIC (1-Year)' },
       inflation: 0.02,
-      tfsaAnnualLimit: TFSA_ANNUAL_LIMITS[GOVERNMENT_FIGURES_YEAR],
-      rrspMaxContribution: RRSP_FIGURES.maxContribution,
-      cppMaxMonthlyAt65: CPP_FIGURES.maxMonthlyBenefitAt65,
-      oasMaxMonthly: OAS_FIGURES.maxMonthlyBenefit,
-      oasClawbackThreshold: OAS_FIGURES.clawbackThreshold,
-      federalBasicPersonalAmount: FEDERAL_BASIC_PERSONAL_AMOUNT,
-      lastUpdated: '2026-01-01',
+      tfsaAnnualLimit: TFSA_ANNUAL_LIMITS[figures.year],
+      rrspMaxContribution: figures.rrspMaxContribution,
+      cppMaxMonthlyAt65: figures.cpp.maxMonthlyBenefitAt65,
+      oasMaxMonthly: figures.oas.maxMonthlyBenefit,
+      oasClawbackThreshold: figures.oas.clawbackThreshold,
+      federalBasicPersonalAmount: figures.federalBasicPersonalAmount,
+      lastUpdated: `${figures.year}-01-01`,
     };
   }
 }

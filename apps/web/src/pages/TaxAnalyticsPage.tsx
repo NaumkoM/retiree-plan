@@ -7,9 +7,9 @@ import {
 import RestoreIcon from '@mui/icons-material/Restore';
 import { TaxBracketChart, EffectiveMarginalChart } from '../components/charts/TaxCharts';
 import {
-  FEDERAL_TAX_BRACKETS, OAS_FIGURES, PROVINCE_NAMES, type Province,
+  governmentFigures, OAS_RULES, PROVINCE_NAMES, type Province,
 } from '@retiree-plan/shared';
-import { calculateTotalTax, PROVINCIAL_TAX_BRACKETS } from '@retiree-plan/finance-engine';
+import { calculateTotalTax, provincialFigures } from '@retiree-plan/finance-engine';
 import { useApi } from '../hooks/useApi';
 
 interface IncomeSource { type: string; annualAmount: number; }
@@ -21,16 +21,19 @@ const NON_TAXABLE_TYPES = new Set(['RRSP/RRIF']); // RRSP withdrawals taxable bu
 
 const PROVINCE_OPTIONS = Object.entries(PROVINCE_NAMES).map(([code, name]) => ({ code, name }));
 
+const FIGURES = governmentFigures();
+const PROVINCIAL_BRACKETS = provincialFigures().brackets;
+
 // Every figure comes from the projection engine, so this page and the projections agree.
 const labelled = (brackets: readonly { min: number; max: number; rate: number }[]) =>
   brackets.map((b) => ({ ...b, label: `${parseFloat((b.rate * 100).toFixed(2))}%` }));
-const FEDERAL_BRACKETS = labelled(FEDERAL_TAX_BRACKETS);
+const FEDERAL_BRACKETS = labelled(FIGURES.federalTaxBrackets);
 const provincialBracketsOf = (province: string) =>
-  PROVINCIAL_TAX_BRACKETS[province as Province] ?? PROVINCIAL_TAX_BRACKETS.ON;
+  PROVINCIAL_BRACKETS[province as Province] ?? PROVINCIAL_BRACKETS.ON;
 
-const OAS_CLAWBACK_START = OAS_FIGURES.clawbackThreshold;
-const OAS_CLAWBACK_RATE = OAS_FIGURES.clawbackRate;
-const OAS_MAX_ANNUAL = OAS_FIGURES.maxMonthlyBenefit * 12;
+const OAS_CLAWBACK_START = FIGURES.oas.clawbackThreshold;
+const OAS_CLAWBACK_RATE = OAS_RULES.clawbackRate;
+const OAS_MAX_ANNUAL = FIGURES.oas.maxMonthlyBenefit * 12;
 
 export function TaxAnalyticsPage() {
   const { apiFetch } = useApi();

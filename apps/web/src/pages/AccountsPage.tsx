@@ -13,7 +13,7 @@ import AccountBalanceIcon from '@mui/icons-material/AccountBalance';
 import LinkIcon from '@mui/icons-material/Link';
 import LinkOffIcon from '@mui/icons-material/LinkOff';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { GOVERNMENT_FIGURES_YEAR, RRSP_FIGURES } from '@retiree-plan/shared';
+import { governmentFigures } from '@retiree-plan/shared';
 import { calculateContributionRoom } from '@retiree-plan/finance-engine';
 import { useApi } from '../hooks/useApi';
 import { calcAge } from '../utils/age';
@@ -627,7 +627,7 @@ export function AccountsPage() {
     );
   }, [accounts]);
 
-  const rrspAnnualMax = RRSP_FIGURES.maxContribution;
+  const { year: figuresYear, rrspMaxContribution: rrspAnnualMax } = governmentFigures();
 
   const totalHouseholdRrspContributions = useMemo(
     () => (accounts ?? []).filter((a) => a.type === 'RRSP').reduce((s, a) => s + a.annualContribution, 0),
@@ -948,7 +948,7 @@ export function AccountsPage() {
                                 <TableCell align="right">${rrspFromPriorIncome.toLocaleString('en-CA', { maximumFractionDigits: 0 })}</TableCell>
                               </TableRow>
                               <TableRow>
-                                <TableCell>Annual Max ({GOVERNMENT_FIGURES_YEAR})</TableCell>
+                                <TableCell>Annual Max ({figuresYear})</TableCell>
                                 <TableCell align="right">${rrspAnnualMax.toLocaleString('en-CA', { maximumFractionDigits: 0 })}</TableCell>
                               </TableRow>
                               <TableRow>

@@ -1,7 +1,7 @@
 # ADR-0008 — One year of government figures, carried forward, and the rules that use them
 
 **Date:** 2026-12-22  
-**Status:** Accepted
+**Status:** Accepted. [ADR-0016](0016-government-figures-by-year.md) replaces the single year of figures with one entry per year; the rules stand.
 
 ---
 

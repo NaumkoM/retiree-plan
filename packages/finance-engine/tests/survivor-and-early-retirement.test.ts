@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CPP_FIGURES } from '@retiree-plan/shared';
+import { governmentFigures } from '@retiree-plan/shared';
 import { calculateCppSurvivorPension, cppWorkFactor } from '../src/benefits/government.js';
 import { inTodaysDollars } from '../src/projection/todays-dollars.js';
 import { firstShortfallYearIndex, runCashFlowProjection, type CashFlowInput } from '../src/projection/cash-flow.js';
@@ -54,7 +54,7 @@ describe('CPP after stopping work before 65', () => {
     const single: CashFlowInput = {
       ...couple, members: undefined, memberIncomeSources: undefined, employmentIncome: 90_000, retirementAge: 55,
     };
-    const max = CPP_FIGURES.maxMonthlyBenefitAt65 * 12;
+    const max = governmentFigures().cpp.maxMonthlyBenefitAt65 * 12;
     const fraction = at({ ...single, cppBenefitFraction: 0.5 }, 70).cppIncome;
     expect(at(single, 70).cppIncome / fraction).toBeCloseTo(2 * (33 / (47 * 0.83)), 4);
     expect(fraction).toBeLessThanOrEqual(max * 0.55);
@@ -106,7 +106,7 @@ describe('one spouse dying early', () => {
   });
 
   it('caps the survivor\'s pension at one full retirement pension', () => {
-    const max = CPP_FIGURES.maxMonthlyBenefitAt65 * 12;
+    const max = governmentFigures().cpp.maxMonthlyBenefitAt65 * 12;
     expect(calculateCppSurvivorPension({ age: 70, ownCpp: max, spouseCppAt65: max })).toBe(0);
     expect(calculateCppSurvivorPension({ age: 70, ownCpp: 0, spouseCppAt65: max })).toBeCloseTo(max * 0.6, 6);
     expect(calculateCppSurvivorPension({ age: 50, ownCpp: 0, spouseCppAt65: max })).toBeCloseTo(803.54 * 12, 0);

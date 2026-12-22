@@ -1,4 +1,4 @@
-import { CANADA_EMPLOYMENT_AMOUNT, CPP_FIGURES, EI_FIGURES } from '@retiree-plan/shared';
+import { CPP_RULES, governmentFigures } from '@retiree-plan/shared';
 
 /** One person's earnings from work in a year, and what decides which premiums they pay. */
 export interface PayrollInput {
@@ -10,6 +10,8 @@ export interface PayrollInput {
   paysCpp: boolean;
   /** Indexes the earnings ceilings to the year (see calculateTotalTax). Default 1. */
   indexFactor?: number;
+  /** Year whose published figures to use. Default: today's (see governmentFigures). */
+  year?: number;
 }
 
 export interface PayrollResult {
@@ -29,6 +31,7 @@ export interface PayrollResult {
  * indexed. Quebec's QPP, QPIP and lower EI rate are close enough to be treated the same.
  */
 export function calculatePayrollContributions(input: PayrollInput): PayrollResult {
+  const { cpp, ei, canadaEmploymentAmount } = governmentFigures(input.year);
   const f = input.indexFactor ?? 1;
   const employment = Math.max(0, input.employment);
   const selfEmployment = Math.max(0, input.selfEmployment);
@@ -38,23 +41,23 @@ export function calculatePayrollContributions(input: PayrollInput): PayrollResul
   let deduction = 0;
   let creditAmount = 0;
   if (input.paysCpp) {
-    const firstCeiling = CPP_FIGURES.maxPensionableEarnings * f;
-    const secondCeiling = CPP_FIGURES.secondMaxPensionableEarnings * f;
-    const base = Math.max(0, Math.min(earnings, firstCeiling) - CPP_FIGURES.basicExemption);
+    const firstCeiling = cpp.maxPensionableEarnings * f;
+    const secondCeiling = cpp.secondMaxPensionableEarnings * f;
+    const base = Math.max(0, Math.min(earnings, firstCeiling) - CPP_RULES.basicExemption);
     const second = Math.max(0, Math.min(earnings, secondCeiling) - firstCeiling);
-    const enhanced = base * CPP_FIGURES.enhancedEmployeeRate + second * CPP_FIGURES.secondEmployeeRate;
-    const credited = base * (CPP_FIGURES.employeeRate - CPP_FIGURES.enhancedEmployeeRate);
+    const enhanced = base * CPP_RULES.enhancedEmployeeRate + second * CPP_RULES.secondEmployeeRate;
+    const credited = base * (cpp.employeeRate - CPP_RULES.enhancedEmployeeRate);
     // The self-employed also pay the employer's half, which is all deductible.
     const employerHalf = (enhanced + credited) * (selfEmployment / earnings);
     deduction = enhanced + employerHalf;
     creditAmount = credited;
   }
-  creditAmount += Math.min(employment, EI_FIGURES.maxInsurableEarnings * f) * EI_FIGURES.employeeRate;
+  creditAmount += Math.min(employment, ei.maxInsurableEarnings * f) * ei.employeeRate;
 
   return {
     total: deduction + creditAmount,
     deduction,
     creditAmount,
-    employmentAmount: Math.min(employment, CANADA_EMPLOYMENT_AMOUNT * f),
+    employmentAmount: Math.min(employment, canadaEmploymentAmount * f),
   };
 }

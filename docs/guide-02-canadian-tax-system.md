@@ -15,17 +15,19 @@ This is a pure function that returns the total income tax owed — federal plus 
 
 Canada uses a **combined federal + provincial marginal tax system**. There is no flat tax; each dollar of income is taxed in the bracket it falls into.
 
-### Federal Tax Brackets (2026)
+### Federal Tax Brackets
 
-| Income Range | Federal Rate |
-|---|---|
-| $0 – $58,523 | 14.0% |
-| $58,523 – $117,045 | 20.5% |
-| $117,045 – $181,440 | 26.0% |
-| $181,440 – $258,482 | 29.0% |
-| Over $258,482 | 33.0% |
+The engine uses the figures of the calendar year, so 2027's take over on January 1, 2027 (ADR 0016).
 
-The federal Basic Personal Amount (BPA) provides a non-refundable tax credit that effectively makes the first ~$16,452 tax-free. It falls to $14,829 for income in the top bracket. Ontario adds a surtax and the Ontario Health Premium; Quebec residents get the 16.5% federal abatement.
+| Federal Rate | Income in 2026 | Income in 2027 |
+|---|---|---|
+| 14.0% | $0 – $58,523 | $0 – $60,044 |
+| 20.5% | $58,523 – $117,045 | $60,044 – $120,088 |
+| 26.0% | $117,045 – $181,440 | $120,088 – $186,157 |
+| 29.0% | $181,440 – $258,482 | $186,157 – $265,203 |
+| 33.0% | Over $258,482 | Over $265,203 |
+
+The federal Basic Personal Amount (BPA) provides a non-refundable tax credit that effectively makes the first ~$16,452 tax-free in 2026 ($16,879 in 2027). It falls to $14,829 ($15,214) for income in the top bracket. Ontario adds a surtax and the Ontario Health Premium; Quebec residents get the 16.5% federal abatement.
 
 ### Provincial Tax Brackets
 
@@ -55,7 +57,7 @@ CPP is an earnings-based benefit paid from age 60 onwards. The amount depends on
 In the engine, CPP is represented as a `cppBenefitFraction` (0–1) applied to the current maximum CPP benefit:
 
 ```
-monthlyBenefit = CPP_FIGURES.maxMonthlyBenefitAt65 × cppBenefitFraction × adjustmentFactor
+monthlyBenefit = governmentFigures(year).cpp.maxMonthlyBenefitAt65 × cppBenefitFraction × adjustmentFactor
 ```
 
 Where `adjustmentFactor` is:
@@ -74,7 +76,7 @@ OAS is a flat benefit available to Canadians with at least 10 years of residency
 
 OAS can be deferred past 65, increasing by 0.6% per month (up to 7.2% per year, maximum at age 70 = 36% increase). From 75 it pays 10% more.
 
-**OAS Clawback:** If net income (which counts the OAS itself) exceeds $95,323 (2026), OAS is clawed back at a rate of 15 cents per dollar of excess income. Full OAS is eliminated at approximately $155,000 income. The engine uses this threshold in the withdrawal priority logic — see the cash-flow engine guide for details.
+**OAS Clawback:** If net income (which counts the OAS itself) exceeds $95,323 (2026) or $97,801 (2027), OAS is clawed back at a rate of 15 cents per dollar of excess income. Full OAS is eliminated at approximately $155,000 income. The engine uses this threshold in the withdrawal priority logic — see the cash-flow engine guide for details.
 
 **Engine function:** `calculateOasBenefit(startAge, residencyYears)`
 
@@ -149,12 +151,13 @@ The province is set on the household record and used consistently for all tax ca
 2. It will automatically flow through `calculateTotalTax` — no changes to the tax module needed
 
 **When CRA updates tax brackets:**
-1. Update `packages/shared/src/constants/canada.ts` — federal brackets, CPP, OAS, EI, RRSP and TFSA figures, and `GOVERNMENT_FIGURES_YEAR`
-2. Update the provincial brackets, credits and Ontario surtax in `packages/finance-engine/src/tax/canadian-tax.ts` for the same year (ADR 0008)
-3. Run `npm run test --workspace=packages/finance-engine` to catch any bracket test failures
+1. Add an entry for the year to `packages/shared/src/constants/government-figures.ts` (federal brackets, CPP, OAS, EI, RRSP), and its TFSA limit to `canada.ts`
+2. Add an entry for the same year to `packages/finance-engine/src/tax/provincial-figures.ts` (provincial brackets, credits and Ontario surtax). Leave past years as they are (ADR 0016)
+3. When Service Canada posts the year's CPP maximums, usually in January, replace them in the new entry and set `benefitAmountsYear`
+4. Run `npm run test --workspace=packages/finance-engine` to catch any bracket test failures
 
 **When adding a provincial tax bracket:**
-1. The provincial bracket table is in `canadian-tax.ts` as a map keyed by `Province` code
+1. The provincial bracket table is in `provincial-figures.ts` as a map keyed by `Province` code
 2. Add or update the bracket array for the province
 3. Verify with a known-good bracket calculation from the CRA provincial comparison tool
 

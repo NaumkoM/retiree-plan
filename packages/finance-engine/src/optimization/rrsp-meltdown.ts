@@ -11,7 +11,7 @@
 import { calculateTotalTax } from '../tax/canadian-tax.js';
 import { calculateOasBenefit } from '../benefits/government.js';
 import { getRRIFMinRate } from '../projection/cash-flow.js';
-import { OAS_FIGURES, type Province } from '@retiree-plan/shared';
+import { governmentFigures, type Province } from '@retiree-plan/shared';
 
 export interface MeltdownInput {
   /** Current age */
@@ -78,7 +78,7 @@ export function optimizeRrspMeltdown(input: MeltdownInput): MeltdownResult {
     otherAnnualIncome,
     province,
     expectedReturn = 0.06,
-    oasClawbackThreshold = OAS_FIGURES.clawbackThreshold,
+    oasClawbackThreshold = governmentFigures().oas.clawbackThreshold,
     inflationRate = 0.02,
     endAge = 90,
   } = input;
