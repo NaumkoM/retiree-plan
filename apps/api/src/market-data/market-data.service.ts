@@ -1,5 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 import YahooFinance from 'yahoo-finance2';
+import {
+  CPP_FIGURES, FEDERAL_BASIC_PERSONAL_AMOUNT, GOVERNMENT_FIGURES_YEAR, OAS_FIGURES, RRSP_FIGURES, TFSA_ANNUAL_LIMITS,
+} from '@retiree-plan/shared';
 import { PrismaService } from '../prisma/prisma.service';
 
 export interface AnnualReturn {
@@ -362,12 +365,12 @@ export class MarketDataService {
       alternatives: { expectedReturn: 0.055, label: 'Real Estate / REITs' },
       cash: { expectedReturn: 0.025, label: 'HISA / GIC (1-Year)' },
       inflation: 0.02,
-      tfsaAnnualLimit: 7_000,
-      rrspMaxContribution: 31_560,
-      cppMaxMonthlyAt65: 1_364.60,
-      oasMaxMonthly: 713.34,
-      oasClawbackThreshold: 90_997,
-      federalBasicPersonalAmount: 15_705,
+      tfsaAnnualLimit: TFSA_ANNUAL_LIMITS[GOVERNMENT_FIGURES_YEAR],
+      rrspMaxContribution: RRSP_FIGURES.maxContribution,
+      cppMaxMonthlyAt65: CPP_FIGURES.maxMonthlyBenefitAt65,
+      oasMaxMonthly: OAS_FIGURES.maxMonthlyBenefit,
+      oasClawbackThreshold: OAS_FIGURES.clawbackThreshold,
+      federalBasicPersonalAmount: FEDERAL_BASIC_PERSONAL_AMOUNT,
       lastUpdated: '2026-01-01',
     };
   }

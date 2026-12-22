@@ -88,7 +88,7 @@ export const APP_TOUR_STEPS: TourStep[] = [
     target: '[data-tour="nav-tax"]',
     title: 'Tax Analytics',
     content:
-      'Visualise 2024 federal and provincial tax brackets side-by-side. ' +
+      'Visualise federal and provincial tax brackets side-by-side. ' +
       'Income is pre-populated from your household. ' +
       'Edit the value to explore marginal rate cliffs for any income level.',
     placement: 'right',

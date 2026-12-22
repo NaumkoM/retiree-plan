@@ -6,7 +6,10 @@ import {
 } from '@mui/material';
 import RestoreIcon from '@mui/icons-material/Restore';
 import { TaxBracketChart, EffectiveMarginalChart } from '../components/charts/TaxCharts';
-import { PROVINCE_NAMES } from '@retiree-plan/shared';
+import {
+  FEDERAL_TAX_BRACKETS, OAS_FIGURES, PROVINCE_NAMES, type Province,
+} from '@retiree-plan/shared';
+import { calculateTotalTax, PROVINCIAL_TAX_BRACKETS } from '@retiree-plan/finance-engine';
 import { useApi } from '../hooks/useApi';
 
 interface IncomeSource { type: string; annualAmount: number; }
@@ -18,77 +21,16 @@ const NON_TAXABLE_TYPES = new Set(['RRSP/RRIF']); // RRSP withdrawals taxable bu
 
 const PROVINCE_OPTIONS = Object.entries(PROVINCE_NAMES).map(([code, name]) => ({ code, name }));
 
-// 2024 Federal brackets
-const FEDERAL_BRACKETS = [
-  { min: 0, max: 55_867, rate: 0.15, label: '15%' },
-  { min: 55_867, max: 111_733, rate: 0.205, label: '20.5%' },
-  { min: 111_733, max: 154_906, rate: 0.26, label: '26%' },
-  { min: 154_906, max: 220_000, rate: 0.29, label: '29%' },
-  { min: 220_000, max: Infinity, rate: 0.33, label: '33%' },
-];
+// Every figure comes from the projection engine, so this page and the projections agree.
+const labelled = (brackets: readonly { min: number; max: number; rate: number }[]) =>
+  brackets.map((b) => ({ ...b, label: `${parseFloat((b.rate * 100).toFixed(2))}%` }));
+const FEDERAL_BRACKETS = labelled(FEDERAL_TAX_BRACKETS);
+const provincialBracketsOf = (province: string) =>
+  PROVINCIAL_TAX_BRACKETS[province as Province] ?? PROVINCIAL_TAX_BRACKETS.ON;
 
-// Provincial brackets by province code
-const PROV_BRACKETS: Record<string, { min: number; max: number; rate: number; label: string }[]> = {
-  ON: [
-    { min: 0, max: 51_446, rate: 0.0505, label: '5.05%' },
-    { min: 51_446, max: 102_894, rate: 0.0915, label: '9.15%' },
-    { min: 102_894, max: 150_000, rate: 0.1116, label: '11.16%' },
-    { min: 150_000, max: 220_000, rate: 0.1216, label: '12.16%' },
-    { min: 220_000, max: Infinity, rate: 0.1316, label: '13.16%' },
-  ],
-  BC: [
-    { min: 0, max: 47_937, rate: 0.0506, label: '5.06%' },
-    { min: 47_937, max: 95_875, rate: 0.077, label: '7.7%' },
-    { min: 95_875, max: 110_076, rate: 0.105, label: '10.5%' },
-    { min: 110_076, max: 133_664, rate: 0.1229, label: '12.29%' },
-    { min: 133_664, max: 181_232, rate: 0.147, label: '14.7%' },
-    { min: 181_232, max: 252_752, rate: 0.168, label: '16.8%' },
-    { min: 252_752, max: Infinity, rate: 0.205, label: '20.5%' },
-  ],
-  AB: [
-    { min: 0, max: 148_269, rate: 0.1, label: '10%' },
-    { min: 148_269, max: 177_922, rate: 0.12, label: '12%' },
-    { min: 177_922, max: 237_230, rate: 0.13, label: '13%' },
-    { min: 237_230, max: 355_845, rate: 0.14, label: '14%' },
-    { min: 355_845, max: Infinity, rate: 0.15, label: '15%' },
-  ],
-  QC: [
-    { min: 0, max: 51_780, rate: 0.14, label: '14%' },
-    { min: 51_780, max: 103_545, rate: 0.19, label: '19%' },
-    { min: 103_545, max: 126_000, rate: 0.24, label: '24%' },
-    { min: 126_000, max: Infinity, rate: 0.2575, label: '25.75%' },
-  ],
-};
-
-// Basic personal credit amounts
-const BASIC_PERSONAL: Record<string, number> = {
-  ON: 11_865, BC: 12_580, AB: 21_003, QC: 17_183,
-};
-
-function calcFederalTax(income: number): number {
-  let tax = 0;
-  for (const b of FEDERAL_BRACKETS) {
-    if (income <= b.min) break;
-    tax += (Math.min(income, b.max === Infinity ? income : b.max) - b.min) * b.rate;
-  }
-  return Math.max(0, tax - 15_705 * 0.15);
-}
-
-function calcProvTax(income: number, province: string): number {
-  const brackets = PROV_BRACKETS[province] ?? PROV_BRACKETS.ON;
-  const bp = BASIC_PERSONAL[province] ?? BASIC_PERSONAL.ON;
-  let tax = 0;
-  for (const b of brackets) {
-    if (income <= b.min) break;
-    tax += (Math.min(income, b.max === Infinity ? income : b.max) - b.min) * b.rate;
-  }
-  const lowestRate = brackets[0]?.rate ?? 0.0505;
-  return Math.max(0, tax - bp * lowestRate);
-}
-
-const OAS_CLAWBACK_START = 90_997;
-const OAS_CLAWBACK_RATE = 0.15;
-const OAS_MAX_ANNUAL = 8_618; // approx 2024
+const OAS_CLAWBACK_START = OAS_FIGURES.clawbackThreshold;
+const OAS_CLAWBACK_RATE = OAS_FIGURES.clawbackRate;
+const OAS_MAX_ANNUAL = OAS_FIGURES.maxMonthlyBenefit * 12;
 
 export function TaxAnalyticsPage() {
   const { apiFetch } = useApi();
@@ -137,15 +79,9 @@ export function TaxAnalyticsPage() {
     setCustomized(false);
   };
 
-  const fedTax = useMemo(() => calcFederalTax(income), [income]);
-  const provTax = useMemo(() => calcProvTax(income, province), [income, province]);
-  const totalTax = fedTax + provTax;
-  const effectiveRate = income > 0 ? totalTax / income : 0;
-
-  // Marginal rate at current income
-  const fedTaxPlus1 = calcFederalTax(income + 1);
-  const provTaxPlus1 = calcProvTax(income + 1, province);
-  const marginalRate = (fedTaxPlus1 + provTaxPlus1) - totalTax;
+  const {
+    federalTax: fedTax, provincialTax: provTax, totalTax, effectiveRate, marginalRate,
+  } = useMemo(() => calculateTotalTax(income, province as Province), [income, province]);
 
   // OAS clawback
   const oasClawback = income > OAS_CLAWBACK_START
@@ -156,19 +92,13 @@ export function TaxAnalyticsPage() {
   const rateCurveData = useMemo(() => {
     const points = [];
     for (let inc = 0; inc <= 300_000; inc += 5000) {
-      const ft = calcFederalTax(inc);
-      const pt = calcProvTax(inc, province);
-      const tt = ft + pt;
-      const eff = inc > 0 ? tt / inc : 0;
-      const marg = inc > 0
-        ? (calcFederalTax(inc + 1) + calcProvTax(inc + 1, province)) - tt
-        : 0;
-      points.push({ income: inc, effectiveRate: eff, marginalRate: marg });
+      const t = calculateTotalTax(inc, province as Province);
+      points.push({ income: inc, effectiveRate: t.effectiveRate, marginalRate: inc > 0 ? t.marginalRate : 0 });
     }
     return points;
   }, [province]);
 
-  const provBrackets = PROV_BRACKETS[province] ?? PROV_BRACKETS.ON;
+  const provBrackets = labelled(provincialBracketsOf(province));
 
   const hasHouseholdDefaults = householdIncome !== null || householdProvince !== null;
 

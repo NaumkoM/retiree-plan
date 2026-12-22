@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { calculateTotalTax, TAX_TABLE_YEAR } from '../src/tax/canadian-tax.js';
+import { calculateTotalTax, ontarioHealthPremium, TAX_TABLE_YEAR } from '../src/tax/canadian-tax.js';
 import {
   runCashFlowProjection,
   taxMembersWithPensionSplitting,
@@ -33,15 +33,16 @@ describe('calculateTotalTax indexing', () => {
     for (const province of ['ON', 'BC', 'AB', 'QC'] as const) {
       const base = calculateTotalTax(85_000, province);
       const later = calculateTotalTax(85_000 * 1.5, province, 1.5);
-      expect(later.totalTax).toBeCloseTo(base.totalTax * 1.5, 1);
+      // Ontario's health premium is the one amount that is not indexed.
+      const premium = (income: number) => (province === 'ON' ? ontarioHealthPremium(income) : 0);
+      expect(later.totalTax - premium(85_000 * 1.5)).toBeCloseTo((base.totalTax - premium(85_000)) * 1.5, 1);
       expect(later.federalTax).toBeCloseTo(base.federalTax * 1.5, 1);
-      expect(later.effectiveRate).toBeCloseTo(base.effectiveRate, 4);
       expect(later.marginalRate).toBeCloseTo(base.marginalRate, 4);
     }
   });
 
   it('raises the basic personal amount, so low incomes stay tax-free', () => {
-    // About $16K is tax-free in 2024 tables; doubled tables cover $30K.
+    // About $16K is tax-free in the tables; doubled tables cover about $32K.
     expect(calculateTotalTax(30_000, 'ON').totalTax).toBeGreaterThan(0);
     expect(calculateTotalTax(30_000, 'ON', 2).totalTax).toBeLessThan(calculateTotalTax(30_000, 'ON').totalTax);
     expect(calculateTotalTax(20_000, 'ON', 2).totalTax).toBe(0);
@@ -66,8 +67,9 @@ describe('projection with indexed tax brackets', () => {
 
     it('keeps tax on a steady real salary steady in real terms', () => {
       const years = runCashFlowProjection(worker);
-      const first = years[0].totalTax;
-      const later = years[15].totalTax / Math.pow(1.03, 15);
+      const beforePremium = (i: number) => years[i].totalTax - ontarioHealthPremium(years[i].employmentIncome);
+      const first = beforePremium(0);
+      const later = beforePremium(15) / Math.pow(1.03, 15);
       expect(first).toBeGreaterThan(0);
       expect(later).toBeCloseTo(first, 0);
     });
@@ -124,15 +126,9 @@ describe('taxMembersWithPensionSplitting with an index', () => {
     },
   ];
 
-  it('defaults the tax index to the inflation factor', () => {
-    const a = taxMembersWithPensionSplitting(people, 1.2);
-    const b = taxMembersWithPensionSplitting(people, 1.2, 1.2);
-    expect(a).toEqual(b);
-  });
-
   it('taxes less when the tables are indexed higher', () => {
-    const low = taxMembersWithPensionSplitting(people, 1, 1);
-    const high = taxMembersWithPensionSplitting(people, 1, 1.3);
+    const low = taxMembersWithPensionSplitting(people, 1);
+    const high = taxMembersWithPensionSplitting(people, 1.3);
     const sum = (r: typeof low) => r.reduce((s, x) => s + x.tax, 0);
     expect(sum(high)).toBeLessThan(sum(low));
   });

@@ -1,5 +1,6 @@
 // @retiree-plan/finance-engine — barrel export
 export * from './tax/canadian-tax.js';
+export * from './tax/payroll.js';
 export * from './projection/cash-flow.js';
 export * from './simulation/monte-carlo.js';
 export * from './simulation/backtesting.js';

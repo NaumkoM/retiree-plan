@@ -29,15 +29,19 @@ export interface WithdrawalStrategyResult {
   totalLifetimeTax: number;
   totalOasClawback: number;
   finalNetWorth: number;
+  /** Final net worth less the tax due on the RRSP/RRIF and unrealized gains if it all ended that year. */
+  afterTaxEstate: number;
+  /** First retirement age at which spending is not covered, or null when it always is. */
+  firstShortfallAge: number | null;
   portfolioDepletionAge: number | null;
 }
 
 export interface WithdrawalComparisonResult {
   strategies: WithdrawalStrategyResult[];
-  /** The strategy with the lowest total lifetime tax burden. */
+  /** The strategy that covers spending the longest and then leaves the most after tax. */
   recommendedStrategyId: WithdrawalStrategyId;
   recommendationReason: string;
-  /** Estimated savings vs. the worst strategy. */
+  /** Lifetime tax saved against the strategy that pays the most tax (0 if it is this one). */
   estimatedSavings: number;
 }
 

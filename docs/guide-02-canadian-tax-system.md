@@ -15,23 +15,23 @@ This is a pure function that returns the total income tax owed — federal plus 
 
 Canada uses a **combined federal + provincial marginal tax system**. There is no flat tax; each dollar of income is taxed in the bracket it falls into.
 
-### Federal Tax Brackets (2024)
+### Federal Tax Brackets (2026)
 
 | Income Range | Federal Rate |
 |---|---|
-| $0 – $55,867 | 15.0% |
-| $55,867 – $111,733 | 20.5% |
-| $111,733 – $154,906 | 26.0% |
-| $154,906 – $220,000 | 29.0% |
-| Over $220,000 | 33.0% |
+| $0 – $58,523 | 14.0% |
+| $58,523 – $117,045 | 20.5% |
+| $117,045 – $181,440 | 26.0% |
+| $181,440 – $258,482 | 29.0% |
+| Over $258,482 | 33.0% |
 
-The federal Basic Personal Amount (BPA) provides a non-refundable tax credit that effectively makes the first ~$15,705 tax-free.
+The federal Basic Personal Amount (BPA) provides a non-refundable tax credit that effectively makes the first ~$16,452 tax-free. It falls to $14,829 for income in the top bracket. Ontario adds a surtax and the Ontario Health Premium; Quebec residents get the 16.5% federal abatement.
 
 ### Provincial Tax Brackets
 
 All 13 provinces and territories have their own tax bracket systems. The `calculateTotalTax` function looks up provincial brackets for the user's `province` code (e.g. `'ON'`, `'BC'`, `'AB'`). The combined marginal rate is the sum of federal and provincial marginal rates at a given income level.
 
-**Example combined top rates (2024):**
+**Example combined top rates (2026):**
 - Ontario: ~53.5%
 - British Columbia: ~53.5%
 - Alberta: ~48.0% (no provincial surtax)
@@ -55,14 +55,14 @@ CPP is an earnings-based benefit paid from age 60 onwards. The amount depends on
 In the engine, CPP is represented as a `cppBenefitFraction` (0–1) applied to the current maximum CPP benefit:
 
 ```
-monthlyBenefit = CPP_MAX_MONTHLY_2024 × cppBenefitFraction × adjustmentFactor
+monthlyBenefit = CPP_FIGURES.maxMonthlyBenefitAt65 × cppBenefitFraction × adjustmentFactor
 ```
 
 Where `adjustmentFactor` is:
 - `1 - (0.006 × monthsBeforeAge65)` if starting before 65
 - `1 + (0.007 × monthsAfterAge65)` if starting after 65
 
-**Key 2024 figure:** Maximum CPP (age 65): $1,364.60/month = $16,375/year
+**Key 2026 figure:** Maximum CPP (age 65): $1,507.65/month = $18,092/year
 
 **Engine function:** `calculateCppBenefit(startAge, benefitFraction)`
 
@@ -70,11 +70,11 @@ Where `adjustmentFactor` is:
 
 OAS is a flat benefit available to Canadians with at least 10 years of residency after age 18. Full OAS requires 40 years of residency. Partial OAS is prorated at 1/40th per year.
 
-**Key 2024 figure:** Maximum OAS (age 65): $713.34/month = $8,560/year
+**Key 2026 figure:** Maximum OAS (age 65): $762.50/month = $9,150/year
 
-OAS can be deferred past 65, increasing by 0.6% per month (up to 7.2% per year, maximum at age 70 = 36% increase).
+OAS can be deferred past 65, increasing by 0.6% per month (up to 7.2% per year, maximum at age 70 = 36% increase). From 75 it pays 10% more.
 
-**OAS Clawback:** If net income exceeds $90,997 (2024), OAS is clawed back at a rate of 15 cents per dollar of excess income. Full OAS is eliminated at approximately $148,000 income. The engine uses this threshold in the withdrawal priority logic — see the cash-flow engine guide for details.
+**OAS Clawback:** If net income (which counts the OAS itself) exceeds $95,323 (2026), OAS is clawed back at a rate of 15 cents per dollar of excess income. Full OAS is eliminated at approximately $155,000 income. The engine uses this threshold in the withdrawal priority logic — see the cash-flow engine guide for details.
 
 **Engine function:** `calculateOasBenefit(startAge, residencyYears)`
 
@@ -119,7 +119,7 @@ Understanding marginal rates is key to several major features in the system:
 The goal is to drain the RRSP gradually into lower tax brackets before RRIF minimums force large draws at high marginal rates. See `guide-11-rrsp-meltdown-and-drawdown.md` for the full optimization strategy.
 
 ### OAS Clawback Zone
-When income exceeds $90,997 (~$91K), every additional dollar costs 15 cents of OAS back. At $148K, OAS is completely eliminated. This creates an effective marginal rate 15% higher in this zone. The engine explicitly models this in the withdrawal strategy.
+When income exceeds $95,323 (~$95K), every additional dollar costs 15 cents of OAS back. At $155K, OAS is completely eliminated. This creates an effective marginal rate 15% higher in this zone. The engine explicitly models this in the withdrawal strategy.
 
 ### Pension Income Splitting
 Couples can split pension income (RRIF, DB pension) to equalize incomes and reduce the combined household tax burden. The insights engine detects income disparity between spouses and estimates the annual tax saving.
@@ -132,8 +132,8 @@ All 13 provinces and territories are supported. The most relevant differences fo
 
 | Province | Notable Tax Characteristic |
 |---|---|
-| Alberta | No provincial surtax; flat 10% on first bracket; lowest combined rates for middle incomes |
-| Ontario | Surtax on provincial tax above ~$5,315 (adds ~20%); high combined rates at $100K+ |
+| Alberta | No provincial surtax; 8% first bracket; lowest combined rates for middle incomes |
+| Ontario | Surtax on provincial tax above $5,818 (20%) and $7,446 (36% more), plus a health premium up to $900; high combined rates at $100K+ |
 | Quebec | Highest combined rates; QPP instead of CPP (slight benefit formula differences); provincial credits differ |
 | BC | Similar to Ontario but surtax structured differently |
 | Atlantic provinces | Generally higher combined rates due to provincial rates |
@@ -149,8 +149,8 @@ The province is set on the household record and used consistently for all tax ca
 2. It will automatically flow through `calculateTotalTax` — no changes to the tax module needed
 
 **When CRA updates tax brackets:**
-1. Update `packages/shared/src/constants/canada.ts` — the bracket tables are stored there
-2. Update `packages/finance-engine/src/tax/canadian-tax.ts` if the calculation logic changes (rare)
+1. Update `packages/shared/src/constants/canada.ts` — federal brackets, CPP, OAS, EI, RRSP and TFSA figures, and `GOVERNMENT_FIGURES_YEAR`
+2. Update the provincial brackets, credits and Ontario surtax in `packages/finance-engine/src/tax/canadian-tax.ts` for the same year (ADR 0008)
 3. Run `npm run test --workspace=packages/finance-engine` to catch any bracket test failures
 
 **When adding a provincial tax bracket:**

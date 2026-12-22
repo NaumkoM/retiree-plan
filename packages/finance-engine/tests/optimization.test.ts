@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { compareWithdrawalStrategies } from '../src/optimization/withdrawal-optimizer.js';
+import { optimizeRrspMeltdown } from '../src/optimization/rrsp-meltdown.js';
 import { analyzeSpousalRrsp } from '../src/optimization/spousal-rrsp.js';
 import { runBucketProjection } from '../src/optimization/bucket-strategy.js';
 
@@ -60,13 +61,50 @@ describe('compareWithdrawalStrategies', () => {
     }
   });
 
-  it('recommended strategy has lower or equal tax than others', () => {
+  it('recommends the most after tax among strategies that cover spending', () => {
     const result = compareWithdrawalStrategies(BASE_INPUT);
-    const bestTax = result.strategies.find((s) => s.strategyId === result.recommendedStrategyId)!.totalLifetimeTax;
-    for (const s of result.strategies) {
-      // Allow ≤ $100 rounding tolerance
-      expect(s.totalLifetimeTax + 100).toBeGreaterThanOrEqual(bestTax);
+    const best = result.strategies.find((s) => s.strategyId === result.recommendedStrategyId)!;
+    expect(best.firstShortfallAge).toBeNull();
+    for (const s of result.strategies.filter((r) => r.firstShortfallAge === null)) {
+      expect(best.afterTaxEstate + 100).toBeGreaterThanOrEqual(s.afterTaxEstate);
     }
+  });
+
+  it('puts covering spending ahead of paying less tax', () => {
+    const result = compareWithdrawalStrategies({ ...BASE_INPUT, annualExpenses: 85_000 });
+    const until = (s: { firstShortfallAge: number | null }) => s.firstShortfallAge ?? Infinity;
+    const best = result.strategies.find((s) => s.strategyId === result.recommendedStrategyId)!;
+    expect(result.strategies.some((s) => s.firstShortfallAge !== null)).toBe(true);
+    expect(until(best)).toBe(Math.max(...result.strategies.map(until)));
+  });
+
+  it('takes the tax still owed on the RRSP off the estate', () => {
+    const [s] = compareWithdrawalStrategies({ ...BASE_INPUT, annualExpenses: 20_000 }).strategies;
+    expect(s.afterTaxEstate).toBeLessThan(s.finalNetWorth);
+  });
+});
+
+describe('optimizeRrspMeltdown', () => {
+  const input = {
+    currentAge: 60, rrspBalance: 700_000, otherAnnualIncome: 30_000, province: 'ON', expectedReturn: 0.05,
+  };
+
+  it('compares two whole lives of the RRSP, so the saving is a fraction of the balance', () => {
+    const r = optimizeRrspMeltdown(input);
+    expect(r.taxSavings).toBeGreaterThan(0);
+    expect(r.taxSavings).toBeLessThan(150_000);
+    expect(r.taxSavings).toBeCloseTo(r.totalTaxNoMeltdown - r.totalTaxWithMeltdown, 1);
+  });
+
+  it('finds nothing to save when income is already past the clawback threshold', () => {
+    const r = optimizeRrspMeltdown({ ...input, otherAnnualIncome: 120_000 });
+    expect(r.taxSavings).toBe(0);
+    expect(r.strategy).toMatch(/^No meltdown/);
+  });
+
+  it('plans each year up to RRIF conversion', () => {
+    const r = optimizeRrspMeltdown({ ...input, rrspBalance: 2_000_000 });
+    expect(r.years.map((y) => y.age)).toEqual([60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70]);
   });
 });
 

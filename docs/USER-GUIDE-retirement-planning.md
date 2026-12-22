@@ -24,7 +24,7 @@
 16. [Step 15 — Estate Planning: What Your Heirs Receive](#16-step-15--estate-planning-what-your-heirs-receive)
 17. [Step 16 — Tax Analytics and Optimization](#17-step-16--tax-analytics-and-optimization)
 18. [Step 17 — Keeping the Plan Current](#18-step-17--keeping-the-plan-current)
-19. [Quick Reference: Key Numbers for 2024](#19-quick-reference-key-numbers-for-2024)
+19. [Quick Reference: Key Numbers for 2026](#19-quick-reference-key-numbers-for-2024)
 20. [Account Security — Multi-Factor Authentication (MFA)](#20-account-security--multi-factor-authentication-mfa)
 
 ---
@@ -67,7 +67,7 @@ Your household profile is the foundation that every other calculation rests on. 
 | **Planned retirement age** | Employment income stops here. Everything before is the *accumulation phase*; everything after is the *decumulation phase*. | Your own estimate |
 | **RRSP contribution room** | The system uses this to cap how much it recommends you contribute each year. Find it on your CRA Notice of Assessment (or My Account online). | CRA My Account → RRSP/PRPP Deduction Limit |
 | **TFSA contribution room** | Available room since you became eligible (age 18 in the year TFSA launched in 2009). CRA tracks lifetime room accumulation including withdrawals re-added the following year. | CRA My Account → TFSA Room |
-| **Prior-year earned income** | Used to calculate the RRSP contribution room you will *earn this year* (18% of earned income, up to the annual maximum of $31,560). | Your most recent T4 or T1 |
+| **Prior-year earned income** | Used to calculate the RRSP contribution room you will *earn this year* (18% of earned income, up to the annual maximum of $33,810). | Your most recent T4 or T1 |
 | **CPP expected benefit** | Your expected monthly CPP at age 65. CRA provides this on My Account or on your annual CPP Statement of Contributions. | Service Canada → My Account |
 
 ### Couples and spouses
@@ -291,15 +291,15 @@ The table under **Year-by-Year** shows the full detail of every simulated year: 
 
 **What it is:** A flat monthly pension paid to Canadians aged 65+ with at least 10 years of Canadian residency after age 18. Full OAS requires 40 years; partial is prorated.
 
-**2024 maximum:** $713.34/month ($8,560/year) at age 65.
+**2026 maximum:** $762.50/month ($9,150/year) at age 65.
 
-**Deferral:** OAS can be deferred up to age 70, gaining 0.6%/month (maximum 36% enhancement, bringing maximum to $9,641/year). Unlike CPP, OAS is not reduced for taking it early — you simply cannot take it before 65. The only question is whether to defer 65 → 70.
+**Deferral:** OAS can be deferred up to age 70, gaining 0.6%/month (maximum 36% enhancement, bringing maximum to $12,444/year). Unlike CPP, OAS is not reduced for taking it early — you simply cannot take it before 65. The only question is whether to defer 65 → 70.
 
 **The OAS clawback — critical tax trap:**
 
-If your net income exceeds $90,997 in 2024, the CRA *claws back* OAS at 15 cents per dollar above that threshold. The benefit is fully eliminated when net income reaches approximately $148,000.
+If your net income exceeds $95,323 in 2026, the CRA *claws back* OAS at 15 cents per dollar above that threshold. The benefit is fully eliminated when net income reaches approximately $155,000.
 
-This is directly relevant to your RRSP/RRIF strategy. If your RRIF mandatory minimums at age 75–80 push your income above $91,000, you will lose a portion of OAS that you have already started collecting. The RRSP meltdown strategy (Step 8) is specifically designed to prevent this.
+This is directly relevant to your RRSP/RRIF strategy. If your RRIF mandatory minimums at age 75–80 push your income above $95,000, you will lose a portion of OAS that you have already started collecting. The RRSP meltdown strategy (Step 8) is specifically designed to prevent this.
 
 **Watch for:** On the Projections → Year-by-Year tab, look for any years where your income column approaches $91,000. If RRIF minimums are driving this, the system's Insights panel will flag it with a "OAS clawback risk" alert.
 
@@ -315,7 +315,7 @@ Every dollar contributed to your RRSP saves income tax today at your *current* m
 
 **The rule:** Contribute the maximum permissible as early in the year as possible, every year, until you convert to a RRIF. The RRSP deduction limit on your CRA Notice of Assessment is the authoritative number.
 
-**2024:** Maximum new room earned this year = 18% of 2023 earned income, up to $31,560. Add any unused room carried forward from prior years (unlimited carryforward).
+**2024:** Maximum new room earned this year = 18% of 2023 earned income, up to $33,810. Add any unused room carried forward from prior years (unlimited carryforward).
 
 ### The RRIF conversion (age 71 deadline)
 
@@ -619,7 +619,7 @@ The Tax Analytics page provides a year-by-year breakdown of your projected tax b
 - **Marginal rate by year** — which bracket you are in each year (important for withdrawal strategies)
 - **Average effective rate** — total tax paid ÷ total gross income
 - **Tax by source** — how much of your total tax comes from RRIF income, CPP, OAS, employment
-- **OAS clawback years** — any years where net income exceeds $90,997 and OAS is partially clawed back
+- **OAS clawback years** — any years where net income exceeds $95,323 and OAS is partially clawed back
 
 ### Common optimization flags to look for
 
@@ -627,7 +627,7 @@ The Tax Analytics page provides a year-by-year breakdown of your projected tax b
 |---|---|---|
 | Marginal rate drops sharply at retirement | Big gap between working-year rate and retirement rate | Consider more RRSP contributions; meltdown window is wide |
 | Marginal rate spikes at age 72–75 | RRIF minimums pushing income into higher bracket | Implement RRSP meltdown before age 71 |
-| OAS clawback years appear | Income consistently above $91,000 | Meltdown RRSP earlier; defer OAS to 70 |
+| OAS clawback years appear | Income consistently above $95,000 | Meltdown RRSP earlier; defer OAS to 70 |
 | Net income far below $91,000 every year | OAS safe; possibly under-spending or under-withdrawing | Consider more TFSA contributions, higher spending in early retirement |
 | High non-reg income | Investment income taxed annually | Consider moving assets inside TFSA/RRSP |
 
@@ -675,25 +675,25 @@ Each calendar year, update the following:
 
 ---
 
-## 19. Quick Reference: Key Numbers for 2024
+## 19. Quick Reference: Key Numbers for 2026
 
 | Item | Amount / Rate |
 |---|---|
-| **RRSP annual contribution limit** | $31,560 (or 18% of prior-year earned income, whichever is less) |
+| **RRSP annual contribution limit** | $33,810 (or 18% of prior-year earned income, whichever is less) |
 | **TFSA annual limit** | $7,000 |
-| **CPP maximum monthly benefit (age 65)** | $1,364.60/month = $16,375/year |
+| **CPP maximum monthly benefit (age 65)** | $1,507.65/month = $18,092/year |
 | **CPP early reduction per month (before 65)** | −0.6% per month |
 | **CPP deferral credit per month (after 65)** | +0.7% per month |
-| **OAS maximum monthly benefit (age 65)** | $713.34/month = $8,560/year |
+| **OAS maximum monthly benefit (age 65)** | $762.50/month = $9,150/year |
 | **OAS deferral credit per month (after 65)** | +0.6% per month (max 36% at age 70) |
-| **OAS clawback threshold** | $90,997 |
+| **OAS clawback threshold** | $95,323 |
 | **OAS clawback rate** | 15 cents per dollar above threshold |
-| **OAS full elimination income** | ~$148,000 |
+| **OAS full elimination income** | ~$155,000 |
 | **RRIF minimum at age 71** | 5.28% of January 1 balance |
 | **RRIF minimum at age 80** | 6.82% |
 | **RRIF minimum at age 90** | 11.92% |
-| **Federal basic personal amount** | $15,705 |
-| **Capital gains inclusion rate** | 50% (up to $250,000 gain; 2/3 above that per 2024 federal budget) |
+| **Federal basic personal amount** | $16,452 |
+| **Capital gains inclusion rate** | 50% |
 | **RRSP contribution deadline** | 60 days after December 31 (typically March 1) |
 | **RRSP-to-RRIF conversion deadline** | December 31 of year you turn 71 |
 | **CPP earliest start age** | 60 |

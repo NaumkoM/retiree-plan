@@ -169,6 +169,8 @@ export interface ProjectionYear {
   federalTax: number;
   provincialTax: number;
   totalTax: number;
+  /** CPP, CPP2 and EI paid on work income this year; already taken off `netIncome`. */
+  payrollContributions?: number;
   netIncome: number;
   expenses: number;
   netCashFlow: number;

@@ -94,7 +94,7 @@ const FEATURES: Feature[] = [
   {
     icon: <BarChartIcon fontSize="large" />,
     title: 'Tax Analytics',
-    description: 'Visualise 2024 federal and provincial tax brackets side-by-side. Pre-populated from your household income. See effective vs. marginal rate curves for any income level.',
+    description: 'Visualise federal and provincial tax brackets side-by-side. Pre-populated from your household income. See effective vs. marginal rate curves for any income level.',
     path: '/tax-analytics',
     tag: 'Core',
     tagColor: 'primary',

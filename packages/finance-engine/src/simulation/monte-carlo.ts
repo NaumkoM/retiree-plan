@@ -1,11 +1,14 @@
 import type { MonteCarloResult } from '@retiree-plan/shared';
 import { DEFAULT_MONTE_CARLO_TRIALS } from '@retiree-plan/shared';
-import { firstShortfallYearIndex, runCashFlowProjection, type CashFlowInput } from '../projection/cash-flow.js';
+import { firstShortfallYearIndex, resolveReturnRate, runCashFlowProjection, type CashFlowInput } from '../projection/cash-flow.js';
 
 export interface MonteCarloInput extends CashFlowInput {
   /** Number of simulation trials */
   trials?: number;
-  /** Mean annual return (decimal) */
+  /**
+   * Mean annual return (decimal). Omit to use the plan's own return for each
+   * year, glide path included; given, it moves every year by the same amount.
+   */
   meanReturn?: number;
   /** Standard deviation of annual returns (decimal) */
   stdDevReturn?: number;
@@ -31,7 +34,7 @@ function mulberry32(seed: number): () => number {
  * Box-Muller transform to generate normal random variates.
  */
 function normalRandom(rand: () => number, mean: number, stdDev: number): number {
-  const u1 = rand();
+  const u1 = 1 - rand(); // (0, 1], so the logarithm is finite
   const u2 = rand();
   const z = Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
   return mean + stdDev * z;
@@ -44,11 +47,14 @@ function normalRandom(rand: () => number, mean: number, stdDev: number): number 
  */
 export function runMonteCarloSimulation(input: MonteCarloInput): MonteCarloResult {
   const trials = input.trials ?? DEFAULT_MONTE_CARLO_TRIALS;
-  const meanReturn = input.meanReturn ?? input.nominalReturnRate;
+  const meanShift = input.meanReturn != null ? input.meanReturn - input.nominalReturnRate : 0;
   const stdDev = input.stdDevReturn ?? 0.12;
   const rand = input.seed != null ? mulberry32(input.seed) : Math.random.bind(Math);
 
   const numYears = input.endAge - input.currentAge + 1;
+  const meanByYear = Array.from({ length: numYears }, (_, y) =>
+    resolveReturnRate(input.currentAge + y, input.nominalReturnRate, input.glidePathSteps) + meanShift,
+  );
   const allTrialNetWorth: number[][] = Array.from({ length: trials }, () =>
     new Array<number>(numYears).fill(0),
   );
@@ -57,9 +63,7 @@ export function runMonteCarloSimulation(input: MonteCarloInput): MonteCarloResul
 
   for (let t = 0; t < trials; t++) {
     // Generate a different random return for each year (correct MC)
-    const yearlyReturnRates = Array.from({ length: numYears }, () =>
-      normalRandom(rand, meanReturn, stdDev),
-    );
+    const yearlyReturnRates = meanByYear.map((mean) => Math.max(-1, normalRandom(rand, mean, stdDev)));
     const trialInput: CashFlowInput = {
       ...input,
       yearlyReturnRates,

@@ -19,6 +19,8 @@ interface StrategyResult {
   totalLifetimeTax: number;
   totalOasClawback: number;
   finalNetWorth: number;
+  afterTaxEstate: number;
+  firstShortfallAge: number | null;
   portfolioDepletionAge: number | null;
 }
 
@@ -60,12 +62,12 @@ export function WithdrawalOptimizerCard({ projectionPayload }: WithdrawalOptimiz
     }
   };
 
-  // Sort: recommended first, then by ascending tax
+  // Sort: recommended first, then by what is left after tax
   const sorted = result
     ? [...result.strategies].sort((a, b) => {
         if (a.strategyId === result.recommendedStrategyId) return -1;
         if (b.strategyId === result.recommendedStrategyId) return 1;
-        return a.totalLifetimeTax - b.totalLifetimeTax;
+        return b.afterTaxEstate - a.afterTaxEstate;
       })
     : [];
 
@@ -76,7 +78,7 @@ export function WithdrawalOptimizerCard({ projectionPayload }: WithdrawalOptimiz
           <Box>
             <Typography variant="h6">Withdrawal Strategy Optimizer</Typography>
             <Typography variant="body2" color="text.secondary">
-              Compare all built-in drawdown strategies to minimise lifetime tax and OAS clawback.
+              Compare all built-in drawdown strategies by whether they cover your spending and what is left after tax.
             </Typography>
           </Box>
           <Button
@@ -106,7 +108,7 @@ export function WithdrawalOptimizerCard({ projectionPayload }: WithdrawalOptimiz
               </Typography>
               {result.estimatedSavings > 1000 && (
                 <Typography variant="body2" sx={{ mt: 0.5 }}>
-                  Estimated savings vs. worst strategy: <strong>{fmt(result.estimatedSavings)}</strong>
+                  Lifetime tax saved vs. the highest-tax strategy: <strong>{fmt(result.estimatedSavings)}</strong>
                 </Typography>
               )}
             </Alert>
@@ -118,7 +120,8 @@ export function WithdrawalOptimizerCard({ projectionPayload }: WithdrawalOptimiz
                   <TableCell align="right">Lifetime Tax</TableCell>
                   <TableCell align="right">OAS Clawback</TableCell>
                   <TableCell align="right">Final Net Worth</TableCell>
-                  <TableCell align="right">Depletion Age</TableCell>
+                  <TableCell align="right">Left After Tax</TableCell>
+                  <TableCell align="right">Covers Spending</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -156,10 +159,15 @@ export function WithdrawalOptimizerCard({ projectionPayload }: WithdrawalOptimiz
                       </TableCell>
                       <TableCell align="right">{fmt(s.finalNetWorth)}</TableCell>
                       <TableCell align="right">
-                        {s.portfolioDepletionAge != null ? (
-                          <Chip label={`Age ${s.portfolioDepletionAge}`} size="small" color="error" variant="outlined" />
+                        <Tooltip title="Final net worth less the tax still owed on the RRSP/RRIF and unrealized gains">
+                          <span>{fmt(s.afterTaxEstate)}</span>
+                        </Tooltip>
+                      </TableCell>
+                      <TableCell align="right">
+                        {s.firstShortfallAge != null ? (
+                          <Chip label={`Short at ${s.firstShortfallAge}`} size="small" color="error" variant="outlined" />
                         ) : (
-                          <Chip label="Survives" size="small" color="success" variant="outlined" />
+                          <Chip label="Always" size="small" color="success" variant="outlined" />
                         )}
                       </TableCell>
                     </TableRow>
