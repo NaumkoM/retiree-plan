@@ -20,6 +20,13 @@ const provinceChangeSchema = z.object({
   province: z.enum(PROVINCES),
 });
 
+/** What one scenario changes about a stored income or expense; unset fields keep the stored value. */
+const recordChangeSchema = z.object({
+  annualAmount: z.number().min(0).optional(),
+  startAge: z.number().int().min(0).max(120).optional(),
+  endAge: z.number().int().min(0).max(120).optional(),
+});
+
 export const scenarioParametersSchema = z.object({
   retirementAge: z.number().int().min(50).max(80).optional(),
   lifeExpectancy: z.number().int().min(70).max(110).optional(),
@@ -84,6 +91,13 @@ export const scenarioParametersSchema = z.object({
    * Array of account bucket identifiers in preferred withdrawal order.
    */
   withdrawalOrder: z.array(z.enum(ACCOUNT_BUCKETS)).optional(),
+  /**
+   * Retirement ages of members other than the primary one, by member id, in this scenario only.
+   * `retirementAge` is the primary member's.
+   */
+  memberRetirementAges: z.record(z.string(), z.number().int().min(50).max(80)).optional(),
+  /** Incomes and expenses this scenario changes, by record id: a smaller pension for leaving early. */
+  recordChanges: z.record(z.string(), recordChangeSchema).optional(),
 });
 
 export const createScenarioSchema = z.object({

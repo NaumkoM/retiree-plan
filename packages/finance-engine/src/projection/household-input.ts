@@ -128,6 +128,7 @@ export function toPropertyEntries(properties: any[] | null | undefined): Propert
 }
 
 export interface ProjectionExpense {
+  id?: string;
   annualAmount: number;
   startAge?: number | null;
   endAge?: number | null;
@@ -200,6 +201,48 @@ export function jointOwnerIdsOf(members: any[], today: Date = new Date()): strin
   return adults.length ? adults : ids;
 }
 
+/** What one scenario changes about a stored income or expense. Unset fields keep the stored value. */
+export interface ScenarioRecordChange {
+  annualAmount?: number;
+  startAge?: number;
+  endAge?: number;
+}
+
+/**
+ * The household as one scenario sees it: `memberRetirementAges` replaces the stored retirement
+ * age of members other than the primary one (whose age is the scenario's `retirementAge`), and
+ * `recordChanges` replaces an income's or expense's amount or ages, both keyed by record id.
+ * An id that no longer exists changes nothing. Returns copies; the stored plan is untouched.
+ */
+export function applyScenarioChanges<M extends any, E extends ProjectionExpense>(
+  members: M[],
+  expenses: E[] | null | undefined,
+  params: Record<string, any> | null | undefined,
+): { members: M[]; expenses: E[] | null | undefined } {
+  const ages: Record<string, number> = params?.memberRetirementAges ?? {};
+  const changes: Record<string, ScenarioRecordChange> = params?.recordChanges ?? {};
+  if (!Object.keys(ages).length && !Object.keys(changes).length) return { members, expenses };
+
+  const changed = <T extends { id?: string }>(record: T): T => {
+    const change = record.id ? changes[record.id] : undefined;
+    if (!change) return record;
+    return {
+      ...record,
+      ...(change.annualAmount != null ? { annualAmount: change.annualAmount } : {}),
+      ...(change.startAge != null ? { startAge: change.startAge } : {}),
+      ...(change.endAge != null ? { endAge: change.endAge } : {}),
+    };
+  };
+  return {
+    members: members.map((member: any) => ({
+      ...member,
+      ...(ages[member.id] != null ? { retirementAge: ages[member.id] } : {}),
+      ...(member.incomeSources ? { incomeSources: member.incomeSources.map(changed) } : {}),
+    })),
+    expenses: expenses?.map(changed),
+  };
+}
+
 /**
  * Builds the engine input for a household and one scenario's parameters, plus the
  * accounts the projection leaves out. The one path from stored household data to a
@@ -209,19 +252,22 @@ export function jointOwnerIdsOf(members: any[], today: Date = new Date()): strin
 export function buildHouseholdProjection(
   household: ProjectionHousehold,
   parsedParams: Record<string, any> | null | undefined,
-  expenseItems?: ProjectionExpense[] | null,
+  storedExpenses?: ProjectionExpense[] | null,
   options: { today?: Date } = {},
 ): HouseholdProjection | null {
   const today = options.today ?? new Date();
-  const members = household.members ?? [];
+  const storedMembers = household.members ?? [];
+  const { members, expenses: expenseItems } = applyScenarioChanges(storedMembers, storedExpenses, parsedParams);
   if (!members.length) return null;
 
-  // Primary member = highest total income earner (drives currentAge / province)
-  const primaryMember = [...members].sort(
+  // Primary member = highest total income earner (drives currentAge / province), chosen from the
+  // stored incomes so that a scenario never changes whose ages the plan counts in.
+  const primaryId = ([...storedMembers].sort(
     (a: any, b: any) =>
       (b.incomeSources?.reduce((s: number, i: any) => s + i.annualAmount, 0) ?? 0) -
       (a.incomeSources?.reduce((s: number, i: any) => s + i.annualAmount, 0) ?? 0),
-  )[0] as any;
+  )[0] as any)?.id;
+  const primaryMember = (members.find((m: any) => m.id === primaryId) ?? members[0]) as any;
 
   if (!primaryMember) return null;
 
