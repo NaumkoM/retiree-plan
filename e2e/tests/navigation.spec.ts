@@ -21,7 +21,7 @@ test.describe('Navigation & Dashboard', () => {
     for (const label of [
       'Dashboard', 'Household', 'Accounts', 'Milestones', 'Goals',
       'Decisions', 'Scenarios', 'Projections', 'Simulations',
-      'Next Moves', 'Retire Finder', 'Tax Analytics', 'Estate', 'International',
+      'Next Moves', 'Max Spending', 'Retire Finder', 'Tax Analytics', 'Estate', 'International',
       'Compare', 'AI Assistant', 'Integrations', 'Help',
     ]) {
       await expect(nav.getByText(label)).toBeVisible();
@@ -39,6 +39,7 @@ test.describe('Navigation & Dashboard', () => {
       ['Decisions',     '/decisions'],
       ['Scenarios',     '/scenarios'],
       ['Next Moves',    '/next-moves'],
+      ['Max Spending',  '/max-spending'],
       ['Projections',   '/projections'],
       ['Simulations',   '/simulations'],
       ['Retire Finder', '/retire-finder'],

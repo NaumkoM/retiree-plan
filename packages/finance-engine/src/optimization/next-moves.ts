@@ -9,15 +9,15 @@
 import type { Province, WithdrawalStrategyId } from '@retiree-plan/shared';
 import { CAPITAL_GAINS_INCLUSION_RATE, CPP_FIGURES, WITHDRAWAL_STRATEGY_IDS } from '@retiree-plan/shared';
 import {
-  firstShortfallYearIndex,
   incomeSourceEndAge,
-  resolveReturnRate,
   runCashFlowProjection,
   type CashFlowInput,
   type MemberDescriptor,
 } from '../projection/cash-flow.js';
 import { calculateTotalTax, TAX_TABLE_YEAR } from '../tax/canadian-tax.js';
-import { afterTaxEstateOf } from './withdrawal-optimizer.js';
+import {
+  outcomeOf, planYears, withLongerLife, withLowerReturns, type PlanOutcome, type PlanYear,
+} from './plan-outcome.js';
 
 type Years = ReturnType<typeof runCashFlowProjection>;
 
@@ -25,9 +25,6 @@ type Years = ReturnType<typeof runCashFlowProjection>;
 const WORTH_DOING = 1_000;
 /** Cash a move leaves alone: half a year of spending. */
 const RESERVE_YEARS = 0.5;
-/** The checks each move is put through: returns this much lower, and this many years longer. */
-const LOWER_RETURN = 0.01;
-const LONGER_LIFE_YEARS = 5;
 /** How much of today's retirement spending the "spend less" move cuts, in percent. */
 const SPENDING_STEP = 5;
 const OLDEST_PENSION_START = 70;
@@ -37,30 +34,6 @@ export interface NextMovesOptions {
   accepted?: readonly string[];
   /** TFSA room of each member, by id. Without it no TFSA move is offered. */
   tfsaRoom?: Readonly<Record<string, number>>;
-}
-
-/** What a plan comes to. Every amount is in today's dollars. */
-export interface PlanOutcome {
-  /** What is left at the end of the plan after the final tax bill. */
-  afterTaxEstate: number;
-  /** Spending the plan can't pay for, added up over every year. */
-  unpaidSpending: number;
-  /** First age at which the plan runs short, or null when it never does. */
-  firstShortfallAge: number | null;
-  lifetimeTax: number;
-  /** CPP and OAS received, after any OAS clawback. */
-  governmentBenefits: number;
-  debtInterest: number;
-}
-
-/** One year of a plan, in today's dollars. */
-export interface PlanYear {
-  year: number;
-  age: number;
-  netWorth: number;
-  income: number;
-  tax: number;
-  spending: number;
 }
 
 export interface NextMove {
@@ -497,37 +470,6 @@ function applyMove(input: CashFlowInput, id: string, context: Context): Change |
   return parsed ? KINDS[parsed.kind].apply(input, parsed.subject, parsed.value, context) : null;
 }
 
-const realFactor = (input: CashFlowInput, age: number) => Math.pow(1 + input.inflationRate, input.currentAge - age);
-
-function outcomeOf(input: CashFlowInput, years: Years): PlanOutcome {
-  const total = (amount: (y: Years[number]) => number) =>
-    Math.round(years.reduce((sum, y) => sum + amount(y) * realFactor(input, y.age), 0));
-  const last = years[years.length - 1];
-  const short = firstShortfallYearIndex(years);
-  return {
-    afterTaxEstate: last ? Math.round(afterTaxEstateOf(last, input) * realFactor(input, last.age)) : 0,
-    unpaidSpending: total((y) => (y.netCashFlow < -1 ? -y.netCashFlow : 0)),
-    firstShortfallAge: short === -1 ? null : years[short].age,
-    lifetimeTax: total((y) => y.totalTax),
-    governmentBenefits: total((y) => y.cppIncome + y.oasIncome),
-    debtInterest: total((y) => y.debtInterest ?? 0),
-  };
-}
-
-function planYears(input: CashFlowInput, years: Years): PlanYear[] {
-  return years.map((y) => {
-    const real = (n: number) => Math.round(n * realFactor(input, y.age));
-    return {
-      year: y.year,
-      age: y.age,
-      netWorth: real(y.totalNetWorth),
-      income: real(y.totalIncome),
-      tax: real(y.totalTax),
-      spending: real(y.expenses),
-    };
-  });
-}
-
 function differenceOf(after: PlanOutcome, before: PlanOutcome): NextMove['difference'] {
   return {
     afterTaxEstate: after.afterTaxEstate - before.afterTaxEstate,
@@ -551,17 +493,6 @@ function helps(d: NextMove['difference'], atLeast = WORTH_DOING): boolean {
   if (d.unpaidSpending <= -atLeast) return true;
   return d.unpaidSpending < WORTH_DOING && d.afterTaxEstate >= atLeast;
 }
-
-/** The same plan with every year's return lower. */
-function withLowerReturns(input: CashFlowInput): CashFlowInput {
-  return {
-    ...input,
-    yearlyReturnRates: agesFrom(input.currentAge, input.endAge).map((age, i) =>
-      (input.yearlyReturnRates?.[i] ?? resolveReturnRate(age, input.nominalReturnRate, input.glidePathSteps)) - LOWER_RETURN),
-  };
-}
-
-const withLongerLife = (input: CashFlowInput): CashFlowInput => ({ ...input, endAge: input.endAge + LONGER_LIFE_YEARS });
 
 /**
  * Runs every move on the plan with the accepted ones in place, and returns those that improve
