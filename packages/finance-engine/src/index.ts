@@ -9,6 +9,7 @@ export * from './simulation/historical-bootstrap.js';
 export * from './benefits/government.js';
 export * from './optimization/rrsp-meltdown.js';
 export * from './optimization/withdrawal-optimizer.js';
+export * from './optimization/next-moves.js';
 export * from './optimization/spousal-rrsp.js';
 export * from './optimization/bucket-strategy.js';
 export * from './estate/estate.js';

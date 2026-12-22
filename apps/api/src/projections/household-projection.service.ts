@@ -1,7 +1,9 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import {
   buildHouseholdProjection,
+  findNextMoves,
   parseScenarioParameters,
+  UnknownMoveError,
   type HouseholdProjection,
 } from '@retiree-plan/finance-engine';
 import { PrismaService } from '../prisma/prisma.service';
@@ -11,6 +13,8 @@ import { ProjectionsService } from './projections.service';
 export interface BuiltHouseholdProjection extends HouseholdProjection {
   scenario: { id: string; name: string } | null;
   parameters: Record<string, any>;
+  /** TFSA room of each member who has entered it, by member id. */
+  tfsaRoom: Record<string, number>;
 }
 
 /**
@@ -58,6 +62,9 @@ export class HouseholdProjectionService {
       ...built,
       scenario: scenario ? { id: scenario.id, name: scenario.name } : null,
       parameters,
+      tfsaRoom: Object.fromEntries(
+        household.members.flatMap((m) => (m.tfsaContributionRoom != null ? [[m.id, m.tfsaContributionRoom]] : [])),
+      ),
     };
   }
 
@@ -69,6 +76,31 @@ export class HouseholdProjectionService {
       input: built.input,
       years: this.projections.runProjection(built.input),
     };
+  }
+
+  /** The changes that would improve the plan most, measured on top of the accepted ones. */
+  async nextMoves(
+    householdId: string,
+    userId: string,
+    options: { scenarioId?: string | null; accepted?: unknown } = {},
+  ) {
+    const accepted = options.accepted ?? [];
+    if (!Array.isArray(accepted) || accepted.length > MAX_ACCEPTED_MOVES || accepted.some((id) => typeof id !== 'string')) {
+      throw new BadRequestException(`accepted must be a list of at most ${MAX_ACCEPTED_MOVES} move ids.`);
+    }
+    const built = await this.build(householdId, userId, options.scenarioId);
+    try {
+      return {
+        scenario: built.scenario,
+        excludedAccounts: built.excludedAccounts,
+        ...findNextMoves(built.input, { accepted, tfsaRoom: built.tfsaRoom }),
+      };
+    } catch (error) {
+      if (error instanceof UnknownMoveError) {
+        throw new BadRequestException('An accepted move no longer fits this plan. Start over to see the current moves.');
+      }
+      throw error;
+    }
   }
 
   async monteCarlo(
@@ -86,6 +118,8 @@ export class HouseholdProjectionService {
     return { scenario: built.scenario, excludedAccounts: built.excludedAccounts, ...result };
   }
 }
+
+const MAX_ACCEPTED_MOVES = 50;
 
 function clampTrials(trials: number | undefined): number {
   if (trials == null || !Number.isFinite(trials)) return 1000;

@@ -27,7 +27,7 @@ const ESTATE_TIE = 100;
  * What the last year's savings are worth after tax: the RRSP/RRIF and half of
  * the non-registered gain are income in the final return, taxed as one person's.
  */
-function afterTaxEstateOf(lastYear: ProjectionYear | undefined, input: CashFlowInput): number {
+export function afterTaxEstateOf(lastYear: ProjectionYear | undefined, input: CashFlowInput): number {
   if (!lastYear) return 0;
   const gain = Math.max(0, lastYear.nonRegBalance - (lastYear.nonRegAcb ?? lastYear.nonRegBalance));
   const finalIncome = lastYear.rrspBalance + gain * CAPITAL_GAINS_INCLUSION_RATE;
