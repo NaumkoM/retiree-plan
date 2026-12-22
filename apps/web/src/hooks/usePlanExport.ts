@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect, useCallback } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useApi } from './useApi';
-import { buildMemberPayload, toLiabilityEntries } from '../utils/buildProjectionPayload';
+import { applyScenarioChanges, buildMemberPayload, toLiabilityEntries } from '../utils/buildProjectionPayload';
 import type {
   RetirementPlanData,
   PdfProjectionRow,
@@ -71,7 +71,7 @@ export function usePlanExport(): {
       const cashRate   = buckets.returnRates.cash;
 
       const ENGINE_EXCLUDED = new Set(['CPP', 'OAS']);
-      const incomeSources = (hh.members ?? []).flatMap((m: any) =>
+      const incomeSourcesOf = (members: any[]) => members.flatMap((m: any) =>
         (m.incomeSources ?? [])
           .filter((src: any) => !ENGINE_EXCLUDED.has(src.type))
           .map((src: any) => ({
@@ -94,17 +94,6 @@ export function usePlanExport(): {
         : null;
       setHouseholdExpenseTotal(fetchedTotal);
 
-      const totalExpenses = fetchedTotal ?? hh.annualExpenses ?? 60_000;
-
-      const expenseEntries = expenseItems.length > 0
-        ? expenseItems.map((e: any) => ({
-            annualAmount: e.annualAmount as number,
-            ...(e.startAge != null ? { startAge: e.startAge as number } : {}),
-            ...(e.endAge   != null ? { endAge:   e.endAge   as number } : {}),
-            indexToInflation: e.indexToInflation !== false,
-          }))
-        : undefined;
-
       for (const scenario of hh.scenarios) {
         try {
           const p: Record<string, any> = (() => {
@@ -114,17 +103,31 @@ export function usePlanExport(): {
                 : (scenario.parameters ?? {});
             } catch { return {}; }
           })();
+          // This scenario's own retirement ages and record changes, applied to the stored plan.
+          const { members, expenses } = applyScenarioChanges<any, any>(hh.members ?? [], expenseItems, p);
+          const scenarioExpenses = expenses ?? [];
+          const totalExpenses = scenarioExpenses.length > 0
+            ? scenarioExpenses.reduce((s: number, e: any) => s + (e.annualAmount ?? 0), 0)
+            : hh.annualExpenses ?? 60_000;
+          const expenseEntries = scenarioExpenses.length > 0
+            ? scenarioExpenses.map((e: any) => ({
+                annualAmount: e.annualAmount as number,
+                ...(e.startAge != null ? { startAge: e.startAge as number } : {}),
+                ...(e.endAge   != null ? { endAge:   e.endAge   as number } : {}),
+                indexToInflation: e.indexToInflation !== false,
+              }))
+            : undefined;
           const payload: Record<string, unknown> = {
             currentAge,
             endAge: p.lifeExpectancy ?? 90,
             province: primaryMember.province ?? 'ON',
             employmentIncome: 0,
-            incomeSources,
+            incomeSources: incomeSourcesOf(members),
             retirementAge: p.retirementAge ?? 65,
             annualExpenses: totalExpenses,
             ...(expenseEntries ? { expenseEntries } : {}),
             liabilities: toLiabilityEntries(hh.liabilities),
-            ...buildMemberPayload(hh.members ?? [], primaryMember.id),
+            ...buildMemberPayload(members, primaryMember.id),
             inflationRate: p.inflationRate ?? 0.02,
             nominalReturnRate: p.expectedReturnRate ?? 0.06,
             cppStartAge: p.cppStartAge ?? 65,

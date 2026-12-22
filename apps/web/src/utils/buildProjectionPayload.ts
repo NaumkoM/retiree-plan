@@ -4,6 +4,7 @@
  * it too. These re-exports keep existing page imports working.
  */
 export {
+  applyScenarioChanges,
   buildHouseholdProjection,
   buildMemberPayload,
   buildProjectionPayload,
