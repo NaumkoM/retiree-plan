@@ -1,6 +1,8 @@
 import {
-  FEDERAL_TAX_BRACKETS_2024,
-  FEDERAL_BASIC_PERSONAL_AMOUNT_2024,
+  FEDERAL_TAX_BRACKETS,
+  FEDERAL_BASIC_PERSONAL_AMOUNT,
+  FEDERAL_BASIC_PERSONAL_AMOUNT_TOP,
+  GOVERNMENT_FIGURES_YEAR,
   type Province,
 } from '@retiree-plan/shared';
 
@@ -23,6 +25,13 @@ export interface TaxCreditInput {
    * any pension income split to this person.
    */
   eligiblePensionIncome?: number;
+  /**
+   * Base CPP contributions and EI premiums paid on earnings: a credit at the
+   * lowest rate, federally and provincially.
+   */
+  payrollCreditAmount?: number;
+  /** Canada employment amount: a federal credit only. */
+  employmentAmount?: number;
 }
 
 /** Age amount and pension income amount for one jurisdiction. */
@@ -40,34 +49,34 @@ export interface SeniorCreditTable {
 /** The age amount falls by 15% of net income above the threshold, everywhere. */
 export const AGE_AMOUNT_REDUCTION_RATE = 0.15;
 
-/** Federal age and pension income amounts, 2024. */
-export const FEDERAL_SENIOR_CREDITS_2024: SeniorCreditTable = {
-  ageAmount: 8_790,
-  ageThreshold: 44_325,
+/** Federal age and pension income amounts. */
+export const FEDERAL_SENIOR_CREDITS: SeniorCreditTable = {
+  ageAmount: 9_208,
+  ageThreshold: 46_432,
   pensionAmount: 2_000,
 };
 
 /**
- * Provincial and territorial age and pension income amounts, 2024. Quebec
+ * Provincial and territorial age and pension income amounts. Quebec
  * has its own system (a combined age, living-alone and retirement income
  * amount based on family income) and is left out. Nova Scotia's extra age
  * amount for low incomes is left out; Saskatchewan's senior supplement,
  * which is not reduced for income, is included.
  */
-export const PROVINCIAL_SENIOR_CREDITS_2024: Record<Province, SeniorCreditTable | null> = {
-  AB: { ageAmount: 6_099, ageThreshold: 45_400, pensionAmount: 1_685 },
-  BC: { ageAmount: 5_641, ageThreshold: 41_993, pensionAmount: 1_000 },
+export const PROVINCIAL_SENIOR_CREDITS: Record<Province, SeniorCreditTable | null> = {
+  AB: { ageAmount: 6_345, ageThreshold: 47_234, pensionAmount: 1_753 },
+  BC: { ageAmount: 5_927, ageThreshold: 44_119, pensionAmount: 1_000 },
   MB: { ageAmount: 3_728, ageThreshold: 27_749, pensionAmount: 1_000 },
-  NB: { ageAmount: 5_878, ageThreshold: 43_763, pensionAmount: 1_000 },
-  NL: { ageAmount: 6_905, ageThreshold: 37_842, pensionAmount: 1_000 },
-  NS: { ageAmount: 4_141, ageThreshold: 30_828, pensionAmount: 1_173 },
-  NT: { ageAmount: 8_498, ageThreshold: 44_325, pensionAmount: 1_000 },
-  NU: { ageAmount: 11_980, ageThreshold: 44_325, pensionAmount: 2_000 },
-  ON: { ageAmount: 6_054, ageThreshold: 45_068, pensionAmount: 1_714 },
-  PE: { ageAmount: 5_595, ageThreshold: 33_740, pensionAmount: 1_000 },
+  NB: { ageAmount: 6_158, ageThreshold: 45_844, pensionAmount: 1_000 },
+  NL: { ageAmount: 7_142, ageThreshold: 39_138, pensionAmount: 1_000 },
+  NS: { ageAmount: 5_826, ageThreshold: 30_828, pensionAmount: 1_173 },
+  NT: { ageAmount: 8_902, ageThreshold: 46_432, pensionAmount: 1_000 },
+  NU: { ageAmount: 12_550, ageThreshold: 46_432, pensionAmount: 2_000 },
+  ON: { ageAmount: 6_342, ageThreshold: 47_210, pensionAmount: 1_796 },
+  PE: { ageAmount: 6_510, ageThreshold: 36_600, pensionAmount: 1_000 },
   QC: null,
-  SK: { ageAmount: 5_633, ageThreshold: 41_933, pensionAmount: 1_000, ageSupplement: 1_487 },
-  YT: { ageAmount: 8_790, ageThreshold: 44_325, pensionAmount: 2_000 },
+  SK: { ageAmount: 5_901, ageThreshold: 43_927, pensionAmount: 1_000, ageSupplement: 2_569 },
+  YT: { ageAmount: 9_208, ageThreshold: 46_432, pensionAmount: 2_000 },
 };
 
 /**
@@ -117,52 +126,72 @@ export function calculateBracketTax(income: number, brackets: readonly TaxBracke
 }
 
 /**
- * Calculate federal income tax for a given taxable income.
- * Uses 2024 brackets by default.
+ * Federal basic personal amount at an income: the full amount up to the second-highest bracket,
+ * then falling evenly to the top-bracket amount.
  */
-export function calculateFederalTax(
-  taxableIncome: number,
-  basicPersonalAmount: number = FEDERAL_BASIC_PERSONAL_AMOUNT_2024,
-  credits?: TaxCreditInput,
-): number {
-  const grossTax = calculateBracketTax(taxableIncome, FEDERAL_TAX_BRACKETS_2024);
-  const creditAmount =
-    basicPersonalAmount + seniorCreditAmount(FEDERAL_SENIOR_CREDITS_2024, taxableIncome, credits);
-  return Math.max(0, grossTax - creditAmount * 0.15);
+export function federalBasicPersonalAmount(netIncome: number): number {
+  const { min, max } = FEDERAL_TAX_BRACKETS[FEDERAL_TAX_BRACKETS.length - 2];
+  const intoRange = Math.min(1, Math.max(0, (netIncome - min) / (max - min)));
+  return (
+    FEDERAL_BASIC_PERSONAL_AMOUNT -
+    intoRange * (FEDERAL_BASIC_PERSONAL_AMOUNT - FEDERAL_BASIC_PERSONAL_AMOUNT_TOP)
+  );
 }
 
 /**
- * Provincial/territorial income tax brackets — all 13 PT (2024).
+ * Calculate federal income tax for a given taxable income, before Quebec's
+ * abatement. Credits are worth the lowest bracket's rate.
  */
-const PROVINCIAL_BRACKETS: Record<Province, TaxBracket[]> = {
+export function calculateFederalTax(
+  taxableIncome: number,
+  basicPersonalAmount: number = federalBasicPersonalAmount(taxableIncome),
+  credits?: TaxCreditInput,
+): number {
+  const grossTax = calculateBracketTax(taxableIncome, FEDERAL_TAX_BRACKETS);
+  const creditAmount =
+    basicPersonalAmount +
+    seniorCreditAmount(FEDERAL_SENIOR_CREDITS, taxableIncome, credits) +
+    (credits?.payrollCreditAmount ?? 0) +
+    (credits?.employmentAmount ?? 0);
+  return Math.max(0, grossTax - creditAmount * FEDERAL_TAX_BRACKETS[0].rate);
+}
+
+/** Quebec residents pay this much less federal tax, because Quebec runs some federal programs. */
+export const QUEBEC_ABATEMENT_RATE = 0.165;
+
+/**
+ * Provincial/territorial income tax brackets — all 13 PT.
+ */
+export const PROVINCIAL_TAX_BRACKETS: Record<Province, TaxBracket[]> = {
   ON: [
-    { min: 0, max: 51_446, rate: 0.0505 },
-    { min: 51_446, max: 102_894, rate: 0.0915 },
-    { min: 102_894, max: 150_000, rate: 0.1116 },
+    { min: 0, max: 53_891, rate: 0.0505 },
+    { min: 53_891, max: 107_785, rate: 0.0915 },
+    { min: 107_785, max: 150_000, rate: 0.1116 },
     { min: 150_000, max: 220_000, rate: 0.1216 },
     { min: 220_000, max: Infinity, rate: 0.1316 },
   ],
   BC: [
-    { min: 0, max: 47_937, rate: 0.0506 },
-    { min: 47_937, max: 95_875, rate: 0.077 },
-    { min: 95_875, max: 110_076, rate: 0.105 },
-    { min: 110_076, max: 133_664, rate: 0.1229 },
-    { min: 133_664, max: 181_232, rate: 0.147 },
-    { min: 181_232, max: 252_752, rate: 0.168 },
-    { min: 252_752, max: Infinity, rate: 0.205 },
+    { min: 0, max: 50_363, rate: 0.056 },
+    { min: 50_363, max: 100_728, rate: 0.077 },
+    { min: 100_728, max: 115_648, rate: 0.105 },
+    { min: 115_648, max: 140_430, rate: 0.1229 },
+    { min: 140_430, max: 190_405, rate: 0.147 },
+    { min: 190_405, max: 265_545, rate: 0.168 },
+    { min: 265_545, max: Infinity, rate: 0.205 },
   ],
   AB: [
-    { min: 0, max: 148_269, rate: 0.1 },
-    { min: 148_269, max: 177_922, rate: 0.12 },
-    { min: 177_922, max: 237_230, rate: 0.13 },
-    { min: 237_230, max: 355_845, rate: 0.14 },
-    { min: 355_845, max: Infinity, rate: 0.15 },
+    { min: 0, max: 61_200, rate: 0.08 },
+    { min: 61_200, max: 154_259, rate: 0.1 },
+    { min: 154_259, max: 185_111, rate: 0.12 },
+    { min: 185_111, max: 246_813, rate: 0.13 },
+    { min: 246_813, max: 370_220, rate: 0.14 },
+    { min: 370_220, max: Infinity, rate: 0.15 },
   ],
   QC: [
-    { min: 0, max: 51_780, rate: 0.14 },
-    { min: 51_780, max: 103_545, rate: 0.19 },
-    { min: 103_545, max: 126_000, rate: 0.24 },
-    { min: 126_000, max: Infinity, rate: 0.2575 },
+    { min: 0, max: 54_345, rate: 0.14 },
+    { min: 54_345, max: 108_680, rate: 0.19 },
+    { min: 108_680, max: 132_245, rate: 0.24 },
+    { min: 132_245, max: Infinity, rate: 0.2575 },
   ],
   MB: [
     { min: 0, max: 47_000, rate: 0.108 },
@@ -170,95 +199,134 @@ const PROVINCIAL_BRACKETS: Record<Province, TaxBracket[]> = {
     { min: 100_000, max: Infinity, rate: 0.174 },
   ],
   SK: [
-    { min: 0, max: 49_720, rate: 0.105 },
-    { min: 49_720, max: 142_058, rate: 0.125 },
-    { min: 142_058, max: Infinity, rate: 0.145 },
+    { min: 0, max: 54_532, rate: 0.105 },
+    { min: 54_532, max: 155_805, rate: 0.125 },
+    { min: 155_805, max: Infinity, rate: 0.145 },
   ],
   NB: [
-    { min: 0, max: 47_715, rate: 0.094 },
-    { min: 47_715, max: 95_431, rate: 0.14 },
-    { min: 95_431, max: 176_756, rate: 0.16 },
-    { min: 176_756, max: Infinity, rate: 0.195 },
+    { min: 0, max: 52_333, rate: 0.094 },
+    { min: 52_333, max: 104_666, rate: 0.14 },
+    { min: 104_666, max: 193_861, rate: 0.16 },
+    { min: 193_861, max: Infinity, rate: 0.195 },
   ],
   NS: [
-    { min: 0, max: 29_590, rate: 0.0879 },
-    { min: 29_590, max: 59_180, rate: 0.1495 },
-    { min: 59_180, max: 93_000, rate: 0.1667 },
-    { min: 93_000, max: 150_000, rate: 0.175 },
-    { min: 150_000, max: Infinity, rate: 0.21 },
+    { min: 0, max: 30_995, rate: 0.0879 },
+    { min: 30_995, max: 61_991, rate: 0.1495 },
+    { min: 61_991, max: 97_417, rate: 0.1667 },
+    { min: 97_417, max: 157_124, rate: 0.175 },
+    { min: 157_124, max: Infinity, rate: 0.21 },
   ],
   NL: [
-    { min: 0, max: 43_198, rate: 0.087 },
-    { min: 43_198, max: 86_395, rate: 0.145 },
-    { min: 86_395, max: 154_244, rate: 0.158 },
-    { min: 154_244, max: 215_943, rate: 0.178 },
-    { min: 215_943, max: 275_870, rate: 0.198 },
-    { min: 275_870, max: 551_739, rate: 0.208 },
-    { min: 551_739, max: Infinity, rate: 0.218 },
+    { min: 0, max: 44_678, rate: 0.087 },
+    { min: 44_678, max: 89_354, rate: 0.145 },
+    { min: 89_354, max: 159_528, rate: 0.158 },
+    { min: 159_528, max: 223_340, rate: 0.178 },
+    { min: 223_340, max: 285_319, rate: 0.198 },
+    { min: 285_319, max: 570_638, rate: 0.208 },
+    { min: 570_638, max: 1_141_275, rate: 0.213 },
+    { min: 1_141_275, max: Infinity, rate: 0.218 },
   ],
   PE: [
-    { min: 0, max: 32_656, rate: 0.096 },
-    { min: 32_656, max: 64_313, rate: 0.1337 },
-    { min: 64_313, max: 105_000, rate: 0.1638 },
-    { min: 105_000, max: 140_000, rate: 0.1675 },
-    { min: 140_000, max: Infinity, rate: 0.18 },
+    { min: 0, max: 33_928, rate: 0.095 },
+    { min: 33_928, max: 65_820, rate: 0.1347 },
+    { min: 65_820, max: 106_890, rate: 0.166 },
+    { min: 106_890, max: 142_250, rate: 0.1762 },
+    { min: 142_250, max: 200_000, rate: 0.19 },
+    { min: 200_000, max: Infinity, rate: 0.2 },
   ],
   NT: [
-    { min: 0, max: 50_597, rate: 0.059 },
-    { min: 50_597, max: 101_198, rate: 0.086 },
-    { min: 101_198, max: 164_525, rate: 0.122 },
-    { min: 164_525, max: Infinity, rate: 0.1405 },
+    { min: 0, max: 53_003, rate: 0.059 },
+    { min: 53_003, max: 106_009, rate: 0.086 },
+    { min: 106_009, max: 172_346, rate: 0.122 },
+    { min: 172_346, max: Infinity, rate: 0.1405 },
   ],
   NU: [
-    { min: 0, max: 53_268, rate: 0.04 },
-    { min: 53_268, max: 106_537, rate: 0.07 },
-    { min: 106_537, max: 173_205, rate: 0.09 },
-    { min: 173_205, max: Infinity, rate: 0.115 },
+    { min: 0, max: 55_801, rate: 0.04 },
+    { min: 55_801, max: 111_602, rate: 0.07 },
+    { min: 111_602, max: 181_439, rate: 0.09 },
+    { min: 181_439, max: Infinity, rate: 0.115 },
   ],
   YT: [
-    { min: 0, max: 55_867, rate: 0.064 },
-    { min: 55_867, max: 111_733, rate: 0.09 },
-    { min: 111_733, max: 154_906, rate: 0.109 },
-    { min: 154_906, max: 500_000, rate: 0.128 },
+    { min: 0, max: 58_523, rate: 0.064 },
+    { min: 58_523, max: 117_045, rate: 0.09 },
+    { min: 117_045, max: 181_440, rate: 0.109 },
+    { min: 181_440, max: 500_000, rate: 0.128 },
     { min: 500_000, max: Infinity, rate: 0.15 },
   ],
 };
 
 const PROVINCIAL_BASIC_PERSONAL: Record<Province, number> = {
-  ON: 11_865,
-  BC: 12_580,
-  AB: 21_003,
-  QC: 17_183,
+  ON: 12_989,
+  BC: 13_216,
+  AB: 22_769,
+  QC: 18_952,
   MB: 15_780,
-  SK: 17_661,
-  NB: 12_458,
-  NS: 8_481,
-  NL: 10_818,
-  PE: 12_000,
-  NT: 16_593,
-  NU: 17_925,
-  YT: 15_705,
+  SK: 20_381,
+  NB: 13_664,
+  NS: 11_932,
+  NL: 13_094,
+  PE: 15_000,
+  NT: 18_198,
+  NU: 19_659,
+  YT: 16_452,
 };
 
+/** Ontario surtax: a share of Ontario tax (after credits) above each of two amounts, added together. */
+export const ONTARIO_SURTAX = [
+  { above: 5_818, rate: 0.2 },
+  { above: 7_446, rate: 0.36 },
+] as const;
+
+export function ontarioSurtax(ontarioTax: number): number {
+  return ONTARIO_SURTAX.reduce((sum, t) => sum + Math.max(0, ontarioTax - t.above) * t.rate, 0);
+}
+
 /**
- * Calculate provincial income tax for all 13 provinces/territories.
+ * Ontario Health Premium steps: from `above`, the premium climbs at `rate` until it reaches `upTo`.
+ * The amounts have been fixed in law since 2005 and are not indexed.
+ */
+const ONTARIO_HEALTH_PREMIUM = [
+  { above: 20_000, rate: 0.06, upTo: 300 },
+  { above: 36_000, rate: 0.06, upTo: 450 },
+  { above: 48_000, rate: 0.25, upTo: 600 },
+  { above: 72_000, rate: 0.25, upTo: 750 },
+  { above: 200_000, rate: 0.25, upTo: 900 },
+] as const;
+
+/** Ontario Health Premium for a year's taxable income, in that year's own dollars. */
+export function ontarioHealthPremium(taxableIncome: number): number {
+  let premium = 0;
+  for (const step of ONTARIO_HEALTH_PREMIUM) {
+    if (taxableIncome <= step.above) break;
+    premium = Math.min(step.upTo, premium + (taxableIncome - step.above) * step.rate);
+  }
+  return premium;
+}
+
+/**
+ * Calculate provincial income tax for all 13 provinces/territories, with
+ * Ontario's surtax. The Ontario Health Premium is not indexed, so
+ * `calculateTotalTax` adds it.
  */
 export function calculateProvincialTax(
   taxableIncome: number,
   province: Province,
   credits?: TaxCreditInput,
 ): number {
-  const brackets = PROVINCIAL_BRACKETS[province];
+  const brackets = PROVINCIAL_TAX_BRACKETS[province];
   const basicPersonal = PROVINCIAL_BASIC_PERSONAL[province];
   const grossTax = calculateBracketTax(taxableIncome, brackets);
   const lowestRate = brackets[0]?.rate ?? 0.0505;
   const creditAmount =
-    basicPersonal + seniorCreditAmount(PROVINCIAL_SENIOR_CREDITS_2024[province], taxableIncome, credits);
-  return Math.max(0, grossTax - creditAmount * lowestRate);
+    basicPersonal +
+    seniorCreditAmount(PROVINCIAL_SENIOR_CREDITS[province], taxableIncome, credits) +
+    (credits?.payrollCreditAmount ?? 0);
+  const tax = Math.max(0, grossTax - creditAmount * lowestRate);
+  return province === 'ON' ? tax + ontarioSurtax(tax) : tax;
 }
 
 /** Year of the bracket and basic personal amount tables above. */
-export const TAX_TABLE_YEAR = 2024;
+export const TAX_TABLE_YEAR = GOVERNMENT_FIGURES_YEAR;
 
 /**
  * Calculate combined federal + provincial tax and derived rates.
@@ -268,12 +336,16 @@ export const TAX_TABLE_YEAR = 2024;
  * of 1.1 means a year whose thresholds are 10% higher than the tables above.
  * Because brackets and credits scale together, this is the same as taxing
  * `taxableIncome / indexFactor` and scaling the tax back up; rates do not
- * change.
+ * change. The Ontario Health Premium is the exception: it is charged on the
+ * income as given.
  *
  * `credits` adds the age amount (65 and over, reduced for income) and the
- * pension income amount, federally and in every province but Quebec. Its
- * amounts are in the same dollars as `taxableIncome` and are indexed the same
- * way.
+ * pension income amount, federally and in every province but Quebec, plus
+ * the credits for CPP and EI paid at work. Its amounts are in the same
+ * dollars as `taxableIncome` and are indexed the same way.
+ *
+ * `marginalRate` leaves out the Ontario Health Premium, whose short steps
+ * would show as a 25-point jump over a few hundred dollars of income.
  */
 export function calculateTotalTax(
   taxableIncome: number,
@@ -286,17 +358,24 @@ export function calculateTotalTax(
   const tableCredits: TaxCreditInput | undefined = credits && {
     age: credits.age,
     eligiblePensionIncome: (credits.eligiblePensionIncome ?? 0) / f,
+    payrollCreditAmount: (credits.payrollCreditAmount ?? 0) / f,
+    employmentAmount: (credits.employmentAmount ?? 0) / f,
   };
-  const federalTax = calculateFederalTax(income, undefined, tableCredits) * f;
-  const provincialTax = calculateProvincialTax(income, province, tableCredits) * f;
+  const abatement = province === 'QC' ? 1 - QUEBEC_ABATEMENT_RATE : 1;
+  const federalAt = (x: number) => calculateFederalTax(x, undefined, tableCredits) * abatement;
+  const provincialAt = (x: number) => calculateProvincialTax(x, province, tableCredits);
+
+  const federalTax = federalAt(income) * f;
+  const provincialIncomeTax = provincialAt(income) * f;
+  const healthPremium = province === 'ON' ? ontarioHealthPremium(taxableIncome) : 0;
+  const provincialTax = provincialIncomeTax + healthPremium;
   const totalTax = federalTax + provincialTax;
   const effectiveRate = taxableIncome > 0 ? totalTax / taxableIncome : 0;
 
   // Find marginal rate (combined), in table dollars so it is the same rate.
   const delta = 1;
-  const taxOnExtra = calculateFederalTax(income + delta, undefined, tableCredits) +
-    calculateProvincialTax(income + delta, province, tableCredits);
-  const marginalRate = taxOnExtra - (federalTax + provincialTax) / f;
+  const marginalRate =
+    federalAt(income + delta) + provincialAt(income + delta) - (federalTax + provincialIncomeTax) / f;
 
   return {
     federalTax: Math.round(federalTax * 100) / 100,

@@ -1,4 +1,4 @@
-import { RRSP_2024, TFSA_ANNUAL_LIMITS } from '@retiree-plan/shared';
+import { RRSP_FIGURES, TFSA_ANNUAL_LIMITS } from '@retiree-plan/shared';
 
 const TFSA_START_YEAR = 2009;
 const CURRENT_YEAR = new Date().getUTCFullYear();
@@ -56,9 +56,15 @@ function parseYearTurned18(dateOfBirth: string): number {
   return birthDate.getUTCFullYear() + 18;
 }
 
-function resolveTfsaAnnualLimit(year: number): number {
-  // For years beyond the lookup table, continue using the latest known annual limit.
-  return TFSA_ANNUAL_LIMITS[year] ?? LAST_KNOWN_TFSA_LIMIT;
+/**
+ * TFSA dollar limit for a year. Past the last announced year it stays at the latest limit, or,
+ * given an inflation rate, grows with it and is rounded to the nearest $500 as the law does.
+ */
+export function resolveTfsaAnnualLimit(year: number, inflationRate = 0): number {
+  const announced = TFSA_ANNUAL_LIMITS[year];
+  if (announced != null) return announced;
+  const grown = LAST_KNOWN_TFSA_LIMIT * Math.pow(1 + inflationRate, Math.max(0, year - LAST_KNOWN_TFSA_YEAR));
+  return Math.round(grown / 500) * 500;
 }
 
 function calculateTfsaCumulativeRoom(yearTurned18: number): number {
@@ -74,13 +80,13 @@ function calculateTfsaCumulativeRoom(yearTurned18: number): number {
 
 export function calculateContributionRoom(input: ContributionRoomInput): ContributionRoomResult {
   const annualNewRrspRoom = Math.min(
-    input.priorYearIncome * RRSP_2024.contributionRateOfEarnedIncome,
-    RRSP_2024.maxContribution,
+    input.priorYearIncome * RRSP_FIGURES.contributionRateOfEarnedIncome,
+    RRSP_FIGURES.maxContribution,
   );
 
   let projectedRrspRoomAtRetirement = input.currentRrspRoom;
   for (let age = input.currentAge; age < input.retirementAge; age += 1) {
-    const generatedRoom = age <= RRSP_2024.conversionDeadlineAge ? annualNewRrspRoom : 0;
+    const generatedRoom = age <= RRSP_FIGURES.conversionDeadlineAge ? annualNewRrspRoom : 0;
     projectedRrspRoomAtRetirement += generatedRoom - input.annualRrspContribution;
   }
 
@@ -98,7 +104,7 @@ export function calculateContributionRoom(input: ContributionRoomInput): Contrib
       currentRoom: input.currentRrspRoom,
       annualNewRoom: annualNewRrspRoom,
       projectedRoomAtRetirement: projectedRrspRoomAtRetirement,
-      overContribution: input.currentRrspRoom < -RRSP_2024.overContributionBuffer,
+      overContribution: input.currentRrspRoom < -RRSP_FIGURES.overContributionBuffer,
     },
     tfsa: {
       currentRoom: input.currentTfsaRoom,

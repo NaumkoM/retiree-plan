@@ -5,8 +5,8 @@ describe('Government Benefits', () => {
   describe('CPP', () => {
     it('calculates full benefit at age 65', () => {
       const benefit = calculateCppBenefit({ startAge: 65 });
-      // ~$16,375.20 annually (1364.60 * 12)
-      expect(benefit).toBeCloseTo(16_375.20, 0);
+      // $18,091.80 annually (1507.65 * 12)
+      expect(benefit).toBeCloseTo(18_091.80, 0);
     });
 
     it('reduces benefit for early start at 60', () => {
@@ -30,11 +30,23 @@ describe('Government Benefits', () => {
     });
   });
 
+  describe('CPP carried forward', () => {
+    it('indexes the published maximum but not a personal estimate', () => {
+      expect(calculateCppBenefit({ startAge: 65, indexFactor: 1.1 })).toBeCloseTo(18_091.8 * 1.1, 1);
+      expect(calculateCppBenefit({ startAge: 65, monthlyAt65: 1_000, indexFactor: 1.1 })).toBe(12_000);
+    });
+
+    it('counts no start before 60 or gain after 70', () => {
+      expect(calculateCppBenefit({ startAge: 55 })).toBe(calculateCppBenefit({ startAge: 60 }));
+      expect(calculateCppBenefit({ startAge: 72 })).toBe(calculateCppBenefit({ startAge: 70 }));
+    });
+  });
+
   describe('OAS', () => {
     it('calculates full benefit at age 65 with 40 years residency', () => {
       const benefit = calculateOasBenefit({ startAge: 65 });
-      // ~$8,560.08 annually (713.34 * 12)
-      expect(benefit).toBeCloseTo(8_560.08, 0);
+      // $9,150 annually (762.50 * 12)
+      expect(benefit).toBeCloseTo(9_150, 0);
     });
 
     it('returns 0 for less than 10 years residency', () => {
@@ -52,6 +64,23 @@ describe('Government Benefits', () => {
       const noClawback = calculateOasBenefit({ startAge: 65, netIncome: 80_000 });
       const withClawback = calculateOasBenefit({ startAge: 65, netIncome: 120_000 });
       expect(withClawback).toBeLessThan(noClawback);
+    });
+
+    it('starts the clawback at the threshold and takes 15 cents a dollar', () => {
+      const full = calculateOasBenefit({ startAge: 65 });
+      expect(calculateOasBenefit({ startAge: 65, netIncome: 95_323 })).toBe(full);
+      expect(full - calculateOasBenefit({ startAge: 65, netIncome: 105_323 })).toBeCloseTo(1_500, 2);
+    });
+
+    it('pays 10% more from 75', () => {
+      const at74 = calculateOasBenefit({ startAge: 65, age: 74 });
+      expect(at74).toBe(calculateOasBenefit({ startAge: 65 }));
+      expect(calculateOasBenefit({ startAge: 65, age: 75 })).toBeCloseTo(at74 * 1.1, 2);
+    });
+
+    it('carries the amount and the threshold forward together', () => {
+      const now = calculateOasBenefit({ startAge: 65, netIncome: 110_000 });
+      expect(calculateOasBenefit({ startAge: 65, netIncome: 165_000, indexFactor: 1.5 })).toBeCloseTo(now * 1.5, 2);
     });
 
     it('fully claws back at very high income', () => {

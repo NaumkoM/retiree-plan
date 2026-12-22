@@ -43,15 +43,15 @@ This document captures key Canadian financial rules and concepts that the financ
 - Standard start age: 65.
 - Can start as early as 60 (reduced by 0.6%/month = 36% reduction at 60).
 - Can defer to 70 (increased by 0.7%/month = 42% increase at 70).
-- Maximum monthly benefit at 65 (2024): $1,364.60.
+- Maximum monthly benefit at 65 (2026): $1,507.65.
 - Based on contributory period and earnings.
 - CPP2: Additional contributions on earnings between first and second ceilings (starting 2024).
 
 ### OAS (Old Age Security)
 - Available at age 65 (can defer to 70 for 0.6%/month increase = 36% at 70).
-- Maximum monthly (2024): ~$713.34 (indexed quarterly to CPI).
-- Clawback (recovery tax): 15% on net income above threshold ($90,997 for 2024).
-- Fully clawed back at ~$148,000+ income.
+- Maximum monthly (late 2026): $762.50, and 10% more from age 75 (indexed quarterly to CPI).
+- Clawback (recovery tax): 15% on net income above threshold ($95,323 for 2026; net income includes the OAS itself).
+- Fully clawed back at ~$155,000+ income.
 - 40 years of Canadian residency for full OAS; pro-rated for 10-40 years.
 
 ### GIS (Guaranteed Income Supplement)

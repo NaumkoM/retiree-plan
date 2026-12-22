@@ -98,7 +98,7 @@ interface Insight {
 - **Action link:** `/scenarios` (add a spending phase or review retirement age)
 
 **2. OAS Clawback Risk**
-- **Trigger:** Projected RRIF income pushes total retirement income above the clawback threshold ($90,997, 2024) for 3 or more years  
+- **Trigger:** Projected RRIF income pushes total retirement income above the clawback threshold ($95,323, 2026) for 3 or more years  
 - **Dollar impact:** `clawbackYears × $4,000` (approximate annual OAS clawback loss)
 - **Action link:** `/projections` (review income sources)
 

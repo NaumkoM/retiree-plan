@@ -2,17 +2,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   calculateTotalTax,
   seniorCreditAmount,
-  FEDERAL_SENIOR_CREDITS_2024,
-  PROVINCIAL_SENIOR_CREDITS_2024,
+  FEDERAL_SENIOR_CREDITS,
+  PROVINCIAL_SENIOR_CREDITS,
   TAX_TABLE_YEAR,
 } from '../src/tax/canadian-tax.js';
 import { runCashFlowProjection, taxMembersWithPensionSplitting } from '../src/projection/cash-flow.js';
 
-const fed = FEDERAL_SENIOR_CREDITS_2024;
-const on = PROVINCIAL_SENIOR_CREDITS_2024.ON!;
+const fed = FEDERAL_SENIOR_CREDITS;
+const on = PROVINCIAL_SENIOR_CREDITS.ON!;
 // Value of the full age amount and full pension amount in Ontario.
-const AGE_CREDIT_ON = fed.ageAmount * 0.15 + on.ageAmount * 0.0505;
-const PENSION_CREDIT_ON = fed.pensionAmount * 0.15 + on.pensionAmount * 0.0505;
+const AGE_CREDIT_ON = fed.ageAmount * 0.14 + on.ageAmount * 0.0505;
+const PENSION_CREDIT_ON = fed.pensionAmount * 0.14 + on.pensionAmount * 0.0505;
 
 describe('seniorCreditAmount', () => {
   it('gives no age amount before 65', () => {
@@ -20,11 +20,11 @@ describe('seniorCreditAmount', () => {
   });
 
   it('gives the full age amount at 65 on a modest income', () => {
-    expect(seniorCreditAmount(fed, 30_000, { age: 65 })).toBe(8_790);
+    expect(seniorCreditAmount(fed, 30_000, { age: 65 })).toBe(9_208);
   });
 
   it('reduces the age amount by 15% of income over the threshold', () => {
-    expect(seniorCreditAmount(fed, 64_325, { age: 70 })).toBeCloseTo(8_790 - 3_000, 6);
+    expect(seniorCreditAmount(fed, 66_432, { age: 70 })).toBeCloseTo(9_208 - 3_000, 6);
   });
 
   it('removes the age amount entirely on a high income', () => {
@@ -37,12 +37,12 @@ describe('seniorCreditAmount', () => {
   });
 
   it("adds Saskatchewan's senior supplement whatever the income", () => {
-    const sk = PROVINCIAL_SENIOR_CREDITS_2024.SK!;
-    expect(seniorCreditAmount(sk, 500_000, { age: 70 })).toBe(1_487);
+    const sk = PROVINCIAL_SENIOR_CREDITS.SK!;
+    expect(seniorCreditAmount(sk, 500_000, { age: 70 })).toBe(2_569);
   });
 
   it('gives nothing without a table or without credit details', () => {
-    expect(seniorCreditAmount(PROVINCIAL_SENIOR_CREDITS_2024.QC, 30_000, { age: 70 })).toBe(0);
+    expect(seniorCreditAmount(PROVINCIAL_SENIOR_CREDITS.QC, 30_000, { age: 70 })).toBe(0);
     expect(seniorCreditAmount(fed, 30_000, undefined)).toBe(0);
   });
 });
@@ -62,22 +62,23 @@ describe('calculateTotalTax with senior credits', () => {
     const plain = calculateTotalTax(40_000, 'QC');
     const senior = calculateTotalTax(40_000, 'QC', 1, { age: 70, eligiblePensionIncome: 20_000 });
     expect(senior.provincialTax).toBe(plain.provincialTax);
-    expect(plain.federalTax - senior.federalTax).toBeCloseTo((8_790 + 2_000) * 0.15, 1);
+    expect(plain.federalTax - senior.federalTax).toBeCloseTo((9_208 + 2_000) * 0.14 * (1 - 0.165), 1);
   });
 
   it('never makes tax negative', () => {
-    expect(calculateTotalTax(17_000, 'ON', 1, { age: 70, eligiblePensionIncome: 17_000 }).totalTax).toBe(0);
+    expect(calculateTotalTax(19_000, 'ON', 1, { age: 70, eligiblePensionIncome: 19_000 }).totalTax).toBe(0);
   });
 
   it('raises the marginal rate where the age amount is being reduced', () => {
     const plain = calculateTotalTax(60_000, 'ON').marginalRate;
     const senior = calculateTotalTax(60_000, 'ON', 1, { age: 70 }).marginalRate;
-    expect(senior - plain).toBeCloseTo(0.15 * 0.15 + 0.15 * 0.0505, 3);
+    expect(senior - plain).toBeCloseTo(0.15 * 0.14 + 0.15 * 0.0505, 3);
   });
 
   it('indexes the credit amounts with the brackets', () => {
-    const base = calculateTotalTax(50_000, 'ON', 1, { age: 70, eligiblePensionIncome: 10_000 }).totalTax;
-    const later = calculateTotalTax(75_000, 'ON', 1.5, { age: 70, eligiblePensionIncome: 15_000 }).totalTax;
+    // BC, because Ontario's health premium is not indexed.
+    const base = calculateTotalTax(50_000, 'BC', 1, { age: 70, eligiblePensionIncome: 10_000 }).totalTax;
+    const later = calculateTotalTax(75_000, 'BC', 1.5, { age: 70, eligiblePensionIncome: 15_000 }).totalTax;
     expect(later).toBeCloseTo(base * 1.5, 1);
   });
 });
@@ -133,15 +134,15 @@ describe('projection with senior credits', () => {
 describe('per-person tax with senior credits', () => {
   it("gives each person their own age and pension credits", () => {
     const person = (id: string) => ({
-      id, province: 'ON' as const, age: 70, adult: true,
+      id, province: 'BC' as const, age: 70, adult: true,
       incomeBeforeOas: 40_000, eligiblePension: 40_000, oasGross: 0,
       oasStartAge: 65, oasResidencyYears: 40,
     });
     const [a, b] = taxMembersWithPensionSplitting([person('a'), person('b')], 1);
-    const expected = calculateTotalTax(40_000, 'ON', 1, { age: 70, eligiblePensionIncome: 40_000 }).totalTax;
+    const expected = calculateTotalTax(40_000, 'BC', 1, { age: 70, eligiblePensionIncome: 40_000 }).totalTax;
     expect(a.tax).toBeCloseTo(expected, 1);
     expect(b.tax).toBeCloseTo(expected, 1);
-    expect(a.tax).toBeLessThan(calculateTotalTax(40_000, 'ON').totalTax - 1_500);
+    expect(a.tax).toBeLessThan(calculateTotalTax(40_000, 'BC').totalTax - 1_500);
   });
 
   it('lets a spouse with no pension claim the pension amount on split income', () => {

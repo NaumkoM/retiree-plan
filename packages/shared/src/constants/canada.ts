@@ -34,50 +34,78 @@ export const PROVINCE_NAMES: Record<Province, string> = {
   YT: 'Yukon',
 };
 
-/** Federal tax brackets for 2024 */
-export const FEDERAL_TAX_BRACKETS_2024 = [
-  { min: 0, max: 55_867, rate: 0.15 },
-  { min: 55_867, max: 111_733, rate: 0.205 },
-  { min: 111_733, max: 154_906, rate: 0.26 },
-  { min: 154_906, max: 220_000, rate: 0.29 },
-  { min: 220_000, max: Infinity, rate: 0.33 },
+/**
+ * Year of the tax and benefit figures in this file and in the engine's tax tables. A projection
+ * that starts later carries them forward with the plan's inflation. To update: replace every
+ * figure below and in `finance-engine/src/tax/canadian-tax.ts`, then this year (ADR 0008).
+ */
+export const GOVERNMENT_FIGURES_YEAR = 2026;
+
+/** Federal tax brackets */
+export const FEDERAL_TAX_BRACKETS = [
+  { min: 0, max: 58_523, rate: 0.14 },
+  { min: 58_523, max: 117_045, rate: 0.205 },
+  { min: 117_045, max: 181_440, rate: 0.26 },
+  { min: 181_440, max: 258_482, rate: 0.29 },
+  { min: 258_482, max: Infinity, rate: 0.33 },
 ] as const;
 
-/** Basic personal amount (federal) 2024 */
-export const FEDERAL_BASIC_PERSONAL_AMOUNT_2024 = 15_705;
+/** Basic personal amount (federal) */
+export const FEDERAL_BASIC_PERSONAL_AMOUNT = 16_452;
 
-/** CPP constants for 2024 */
-export const CPP_2024 = {
-  maxPensionableEarnings: 68_500,
+/**
+ * Basic personal amount for income in the top federal bracket. It falls from the full amount to
+ * this one across the second-highest bracket.
+ */
+export const FEDERAL_BASIC_PERSONAL_AMOUNT_TOP = 14_829;
+
+/** CPP benefit and contribution figures. The basic exemption is not indexed. */
+export const CPP_FIGURES = {
+  maxPensionableEarnings: 74_600,
+  /** Second earnings ceiling, for CPP2. */
+  secondMaxPensionableEarnings: 85_000,
   basicExemption: 3_500,
   employeeRate: 0.0595,
-  maxContribution: 3_867.5,
-  maxMonthlyBenefitAt65: 1_364.6,
+  /** Part of `employeeRate` that is the CPP enhancement: a deduction, not a credit. */
+  enhancedEmployeeRate: 0.01,
+  /** CPP2 rate on earnings between the two ceilings: a deduction. */
+  secondEmployeeRate: 0.04,
+  maxMonthlyBenefitAt65: 1_507.65,
   earlyReductionPerMonth: 0.006,
   deferralIncreasePerMonth: 0.007,
+  earliestStartAge: 60,
+  latestStartAge: 70,
 } as const;
 
-/** OAS constants for 2024 */
-export const OAS_2024 = {
-  maxMonthlyBenefit: 713.34,
-  clawbackThreshold: 90_997,
+/** Employment Insurance premiums (outside Quebec) */
+export const EI_FIGURES = {
+  maxInsurableEarnings: 68_900,
+  employeeRate: 0.0163,
+} as const;
+
+/** Canada employment amount: a federal credit for people with employment income. */
+export const CANADA_EMPLOYMENT_AMOUNT = 1_501;
+
+/** OAS figures. The monthly amount is October to December 2026, ages 65 to 74. */
+export const OAS_FIGURES = {
+  maxMonthlyBenefit: 762.5,
+  /** Permanent increase from the month after turning 75. */
+  increaseAt75: 0.1,
+  clawbackThreshold: 95_323,
   clawbackRate: 0.15,
-  fullClawbackIncome: 148_000,
   deferralIncreasePerMonth: 0.006,
   yearsForFullOAS: 40,
   minimumYearsForOAS: 10,
+  latestStartAge: 70,
 } as const;
 
-/** RRSP constants for 2024 */
-export const RRSP_2024 = {
+/** RRSP figures */
+export const RRSP_FIGURES = {
   contributionRateOfEarnedIncome: 0.18,
-  maxContribution: 31_560,
+  maxContribution: 33_810,
   overContributionBuffer: 2_000,
   conversionDeadlineAge: 71,
 } as const;
-
-/** TFSA annual limit for 2024 */
-export const TFSA_ANNUAL_LIMIT_2024 = 7_000;
 
 /** TFSA cumulative limits by year (since 2009) */
 export const TFSA_ANNUAL_LIMITS: Record<number, number> = {
@@ -99,9 +127,10 @@ export const TFSA_ANNUAL_LIMITS: Record<number, number> = {
   2024: 7_000,
   2025: 7_000,
   2026: 7_000,
+  2027: 7_500,
 };
 
-/** RRIF minimum withdrawal percentages by age */
+/** RRIF minimum withdrawal percentages by age, from 71. Under 71 the minimum is 1 / (90 - age). */
 export const RRIF_MINIMUM_WITHDRAWAL: Record<number, number> = {
   71: 0.0528,
   72: 0.054,
@@ -134,9 +163,6 @@ export const RRIF_MINIMUM_WITHDRAWAL: Record<number, number> = {
 export const DEFAULT_INFLATION_RATE = 0.02;
 export const DEFAULT_REAL_RETURN_RATE = 0.04;
 export const DEFAULT_MONTE_CARLO_TRIALS = 1_000;
-
-/** TFSA annual limit for 2026 (projected - same as 2025 until CRA announces) */
-export const TFSA_ANNUAL_LIMIT_2026 = 7_000;
 
 /** Capital market assumptions - updated annually */
 export const CAPITAL_MARKET_ASSUMPTIONS = {

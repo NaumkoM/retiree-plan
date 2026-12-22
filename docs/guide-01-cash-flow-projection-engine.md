@@ -64,7 +64,7 @@ The CRA table is implemented in `getRRIFMinRate(age)`:
 When expenses exceed income (after RRIF minimums), the engine withdraws from accounts in this order:
 
 1. **Cash bucket** — First, because it earns the lowest return (HISA rate) and withdrawing from it costs nothing in terms of foregone investment growth
-2. **RRSP/RRIF up to the OAS clawback threshold** — After deducting CPP, OAS, and forced RRIF minimums already counted, there may be "headroom" before the OAS clawback kicks in at ~$91,000 (2024, inflation-adjusted). Drawing RRSP income up to this threshold is tax-efficient because it voluntarily reduces the RRSP balance before RRIF minimums force increasingly large draws at higher ages
+2. **RRSP/RRIF up to the OAS clawback threshold** — After deducting all other income of the year (CPP, OAS, pensions, rent, forced RRIF minimums), there may be "headroom" before the OAS clawback kicks in at ~$95,000 (2026, inflation-adjusted). Drawing RRSP income up to this threshold is tax-efficient because it voluntarily reduces the RRSP balance before RRIF minimums force increasingly large draws at higher ages
 3. **TFSA** — Tax-free withdrawals that do not affect clawback calculations or marginal tax rates. Preserved as long as possible because the TFSA is the ideal legacy account
 4. **Non-registered** — Capital gains are taxable; this account is drawn before the RRSP beyond the clawback threshold
 5. **RRSP beyond the OAS clawback threshold** — Last resort. Withdrawals at this level trigger OAS clawback and are taxed at the highest marginal rate
@@ -75,11 +75,11 @@ When expenses exceed income (after RRIF minimums), the engine withdraws from acc
 
 ### OAS Clawback Threshold
 
-The 2024 OAS clawback threshold is `$90,997` (constant `OAS_CLAWBACK_THRESHOLD_2024`). It is inflation-adjusted each year:
+The OAS clawback threshold is `$95,323` for 2026 (`OAS_FIGURES.clawbackThreshold`). It is inflation-adjusted each year, starting from `GOVERNMENT_FIGURES_YEAR`:
 
 ```
-clawbackThreshold = OAS_CLAWBACK_THRESHOLD_2024 × inflationFactor
-rrspHeadroom = clawbackThreshold - cppIncome - oasIncome - rrifMinimumAlreadyForced
+clawbackThreshold = OAS_FIGURES.clawbackThreshold × taxIndex
+rrspHeadroom = clawbackThreshold × adults - knownTaxableIncome
 ```
 
 The headroom calculation ensures voluntary RRSP draws do not accidentally push total income over the clawback line.
@@ -122,6 +122,8 @@ Tax is calculated each year by calling `calculateTotalTax(taxableIncome, provinc
 taxableIncome = employmentIncome + cppIncome + oasIncome + rrifMinimumWithdrawal + additionalRrspWithdrawals
 ```
 
+CPP, CPP2 and EI come off work income (`payrollContributions`): base CPP and EI earn a credit, the rest is deducted.
+
 TFSA withdrawals do not appear in taxable income. Non-registered account growth can include a `nonRegTaxDragRate` but this is separate from the explicit withdrawal tax.
 
 ---
@@ -130,14 +132,14 @@ TFSA withdrawals do not appear in taxable income. Non-registered account growth 
 
 All CRA-mandated figures are defined in `packages/shared/src/constants/canada.ts`:
 
-| Constant | Value (2024) | Purpose |
+| Constant | Value (2026) | Purpose |
 |---|---|---|
 | `RRIF_MINIMUM_WITHDRAWAL` | Map of age → rate | RRIF mandatory minimum schedule |
-| `OAS_CLAWBACK_THRESHOLD_2024` | $90,997 | Engine OAS headroom calculation |
-| `TFSA_ANNUAL_LIMIT_2024` | $7,000 | Contribution room tracking |
-| `RRSP_2024.maxContribution` | $31,560 | RRSP contribution room cap |
-| `OAS_MONTHLY_2024` | $713.34 | OAS maximum monthly benefit |
-| `CPP_MAX_MONTHLY_2024` | $1,364.60 | CPP maximum monthly benefit |
+| `OAS_FIGURES.clawbackThreshold` | $95,323 | Engine OAS headroom calculation |
+| `TFSA_ANNUAL_LIMITS` | $7,000 | Contribution room tracking |
+| `RRSP_FIGURES.maxContribution` | $33,810 | RRSP contribution room cap |
+| `OAS_FIGURES.maxMonthlyBenefit` | $762.50 | OAS maximum monthly benefit |
+| `CPP_FIGURES.maxMonthlyBenefitAt65` | $1,507.65 | CPP maximum monthly benefit |
 
 These are updated annually when CRA publishes new limits. The `market-data` module provides a UI for checking whether they are stale.
 

@@ -36,35 +36,12 @@ If instead the household had voluntarily drawn $40,000/year from the RRSP betwee
 
 **Engine function:** `optimizeRrspMeltdown(input: MeltdownInput): MeltdownResult`
 
-```typescript
-interface MeltdownInput {
-  currentRrspBalance:     number
-  currentAge:             number
-  targetAge:              number      // Age to complete the drawdown (default: 71)
-  annualExpenses:         number
-  otherRetirementIncome:  number      // CPP + OAS + DB pension
-  marginalTaxRate:        number      // Current marginal rate in the drawdown window
-  province:               Province
-  investSurplusInTfsa:    boolean     // Redirect after-tax proceeds to TFSA?
-  tfsaRoom:               number      // Available TFSA room for reinvestment
-}
+The input and result types are in `rrsp-meltdown.ts`. The optimizer runs the RRSP's whole life twice, to `endAge` (default 90):
 
-interface MeltdownYear {
-  age:               number
-  rrspWithdrawal:    number   // Recommended voluntary draw
-  taxPaid:           number   // Tax on the withdrawal year
-  tfsaContribution:  number   // Proceeds redirected to TFSA (if applicable)
-  rrspBalanceEOY:    number   // RRSP balance at end of year
-}
+- **With the meltdown:** each year before RRIF conversion, withdraw enough to bring income up to the target (just under the OAS clawback threshold, or $40,000 above other income if that is lower). After conversion, withdraw the RRIF minimum.
+- **Without it:** nothing before conversion, then the RRIF minimum.
 
-interface MeltdownResult {
-  schedule:          MeltdownYear[]   // Year-by-year drawdown plan
-  totalTaxSaved:     number           // Estimated lifetime tax saving vs. no-meltdown
-  finalRrspBalance:  number           // RRSP balance after completing the drawdown
-}
-```
-
-The optimizer finds the **withdrawal amount per year** that fills the household's income up to the optimal target income band — high enough to use low tax brackets efficiently, but not so high as to trigger OAS clawback or exceed the current marginal bracket. It uses `findWithdrawalToTargetIncome` — an internal iterative search function — to find the exact amount.
+In both, whatever is left is taxed in the last year. Income tax and OAS clawback are added up with each year discounted to today at the expected return, because tax paid early also gives up the growth on that money. The saving is the difference.
 
 ---
 
@@ -85,10 +62,9 @@ Cash earns the lowest return (2.5%) and has no tax consequence. Withdraw from he
 
 **Step 2 — RRSP up to OAS clawback headroom**
 ```typescript
-const inflFactor = Math.pow(1 + inflationRate, age - currentAge);
-const clawbackThreshold = OAS_CLAWBACK_THRESHOLD_2024 * inflFactor;
+const clawbackThreshold = OAS_FIGURES.clawbackThreshold * taxIndex;
 const rrspHeadroom = Math.max(0,
-  clawbackThreshold - cppIncome - oasIncome - rrifMinimumWithdrawal
+  clawbackThreshold * adults - knownTaxableIncome   // pensions and rent as well as CPP, OAS and the RRIF minimum
 );
 const additionalRrspBelowThreshold = Math.min(rrspBalance, rrspHeadroom, rem1);
 const rem2 = rem1 - additionalRrspBelowThreshold;
@@ -129,19 +105,14 @@ The correct intuition: treat the RRSP as a high-interest loan from the CRA that 
 
 ## OAS Clawback Threshold
 
-The 2024 OAS clawback threshold is `$90,997`. This is stored as:
-
-```typescript
-const OAS_CLAWBACK_THRESHOLD_2024 = 90_997;
-```
+The 2026 OAS clawback threshold is `$95,323`, stored as `OAS_FIGURES.clawbackThreshold`.
 
 Inflation adjustment in the engine:
 ```typescript
-const inflFactor = Math.pow(1 + inflationRate, age - currentAge);
-const clawbackThreshold = OAS_CLAWBACK_THRESHOLD_2024 * inflFactor;
+const clawbackThreshold = OAS_FIGURES.clawbackThreshold * taxIndex;
 ```
 
-This means at age 85 with 2.6% inflation for 20 years after age 65, the threshold is approximately $148,000. This is not a fixed number — it grows with general inflation.
+`taxIndex` is the plan's inflation since the year of the published figures. This is not a fixed number — it grows with general inflation.
 
 ---
 

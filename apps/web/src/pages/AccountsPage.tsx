@@ -13,6 +13,7 @@ import AccountBalanceIcon from '@mui/icons-material/AccountBalance';
 import LinkIcon from '@mui/icons-material/Link';
 import LinkOffIcon from '@mui/icons-material/LinkOff';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { GOVERNMENT_FIGURES_YEAR, RRSP_FIGURES } from '@retiree-plan/shared';
 import { calculateContributionRoom } from '@retiree-plan/finance-engine';
 import { useApi } from '../hooks/useApi';
 import { calcAge } from '../utils/age';
@@ -626,7 +627,7 @@ export function AccountsPage() {
     );
   }, [accounts]);
 
-  const rrspAnnualMax = 31560;
+  const rrspAnnualMax = RRSP_FIGURES.maxContribution;
 
   const totalHouseholdRrspContributions = useMemo(
     () => (accounts ?? []).filter((a) => a.type === 'RRSP').reduce((s, a) => s + a.annualContribution, 0),
@@ -947,7 +948,7 @@ export function AccountsPage() {
                                 <TableCell align="right">${rrspFromPriorIncome.toLocaleString('en-CA', { maximumFractionDigits: 0 })}</TableCell>
                               </TableRow>
                               <TableRow>
-                                <TableCell>Annual Max (2024)</TableCell>
+                                <TableCell>Annual Max ({GOVERNMENT_FIGURES_YEAR})</TableCell>
                                 <TableCell align="right">${rrspAnnualMax.toLocaleString('en-CA', { maximumFractionDigits: 0 })}</TableCell>
                               </TableRow>
                               <TableRow>
@@ -989,8 +990,8 @@ export function AccountsPage() {
                                 <TableCell align="right">${room.tfsa.currentRoom.toLocaleString('en-CA', { maximumFractionDigits: 0 })}</TableCell>
                               </TableRow>
                               <TableRow>
-                                <TableCell>Annual Limit (2024)</TableCell>
-                                <TableCell align="right">$7,000</TableCell>
+                                <TableCell>Annual Limit ({new Date().getFullYear()})</TableCell>
+                                <TableCell align="right">${room.tfsa.annualLimit.toLocaleString('en-CA')}</TableCell>
                               </TableRow>
                               <TableRow>
                                 <TableCell>Cumulative Room Since 18</TableCell>
