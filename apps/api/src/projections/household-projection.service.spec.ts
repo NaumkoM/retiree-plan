@@ -85,6 +85,17 @@ describe('HouseholdProjectionService', () => {
     }
   });
 
+  it('finds the most the stored plan can spend, and less when money is left behind', async () => {
+    const all = await service().maxSpending('h1', 'u1', { scenarioId: 's1' });
+    expect(all.fromAge).toBe(62);
+    expect(all.answers.map((a) => a.shape)).toEqual(['level', 'more-early']);
+    const some = await service().maxSpending('h1', 'u1', { scenarioId: 's1', leaveBehind: 100_000 });
+    expect(some.answers[0].perYear).toBeLessThan(all.answers[0].perYear);
+    for (const leaveBehind of [-1, 'lots', Infinity]) {
+      await expect(service().maxSpending('h1', 'u1', { leaveBehind })).rejects.toBeInstanceOf(BadRequestException);
+    }
+  });
+
   it('refuses another user\'s household and an unknown scenario', async () => {
     await expect(service().build('h1', 'someone-else')).rejects.toBeInstanceOf(NotFoundException);
     await expect(service().build('h1', 'u1', 'nope')).rejects.toBeInstanceOf(NotFoundException);

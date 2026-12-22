@@ -35,6 +35,7 @@ import CasinoIcon from '@mui/icons-material/Casino';
 import ChecklistIcon from '@mui/icons-material/Checklist';
 import EmojiPeopleIcon from '@mui/icons-material/EmojiPeople';
 import BarChartIcon from '@mui/icons-material/BarChart';
+import SavingsIcon from '@mui/icons-material/Savings';
 import SettingsIcon from '@mui/icons-material/Settings';
 import MenuIcon from '@mui/icons-material/Menu';
 import FlagIcon from '@mui/icons-material/Flag';
@@ -66,6 +67,7 @@ const NAV_ITEMS = [
   { label: 'Scenarios',    path: '/scenarios',     icon: <CompareArrowsIcon />,          tourId: 'nav-scenarios' },
   { label: 'Projections',  path: '/projections',   icon: <TimelineIcon />,               tourId: 'nav-projections' },
   { label: 'Next Moves',   path: '/next-moves',    icon: <ChecklistIcon /> },
+  { label: 'Max Spending', path: '/max-spending',  icon: <SavingsIcon /> },
   { label: 'Simulations',  path: '/simulations',   icon: <CasinoIcon />,                 tourId: 'nav-simulations' },
   { label: 'Retire Finder',path: '/retire-finder', icon: <EmojiPeopleIcon /> },
   { label: 'Tax Analytics',path: '/tax-analytics', icon: <BarChartIcon />,               tourId: 'nav-tax' },

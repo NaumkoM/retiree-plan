@@ -258,6 +258,58 @@ paths:
         '400': { description: An accepted move that does not fit this plan }
         '404': { description: Household or scenario not found for this user }
 
+  /projections/household/{householdId}/max-spending:
+    post:
+      summary: The most a household can spend in retirement without running out
+      description: >
+        Runs the full projection with retirement spending scaled until it only just lasts, for
+        level spending and for more early on (85% from 75, 75% from 85). Every amount is a
+        year's, in today's dollars, with debt payments left out.
+      operationId: findHouseholdMaxSpending
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: householdId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                scenarioId: { type: string }
+                leaveBehind: { type: number, minimum: 0, default: 0, description: To keep after tax at the end }
+      responses:
+        '200':
+          description: The plan's own spending and the most it could be
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  scenario: { type: object, nullable: true, properties: { id: { type: string }, name: { type: string } } }
+                  fromAge: { type: number }
+                  plannedPerYear: { type: number }
+                  shortBeforeRetirement: { type: number, nullable: true }
+                  answers:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        shape: { type: string, enum: [level, more-early] }
+                        perYear: { type: number }
+                        steps:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              fromAge: { type: number }
+                              perYear: { type: number }
+                        ifReturnsAreLower: { type: number }
+                        ifYouLiveLonger: { type: number }
+                        years: { type: array, items: { $ref: '#/components/schemas/PlanYear' } }
+        '400': { description: leaveBehind is not an amount of zero or more }
+        '404': { description: Household or scenario not found for this user }
+
   /projections/household/{householdId}/input:
     post:
       summary: The engine input the server would run for a household

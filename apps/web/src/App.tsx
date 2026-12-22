@@ -16,6 +16,7 @@ const ProjectionsPage  = lazy(() => import('./pages/ProjectionsPage').then((m) =
 const SimulationsPage  = lazy(() => import('./pages/SimulationsPage').then((m) => ({ default: m.SimulationsPage })));
 const EarliestRetirePage = lazy(() => import('./pages/EarliestRetirePage').then((m) => ({ default: m.EarliestRetirePage })));
 const NextMovesPage    = lazy(() => import('./pages/NextMovesPage').then((m) => ({ default: m.NextMovesPage })));
+const MaxSpendingPage  = lazy(() => import('./pages/MaxSpendingPage').then((m) => ({ default: m.MaxSpendingPage })));
 const TaxAnalyticsPage = lazy(() => import('./pages/TaxAnalyticsPage').then((m) => ({ default: m.TaxAnalyticsPage })));
 const SettingsPage     = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 const MilestonesPage   = lazy(() => import('./pages/MilestonesPage').then((m) => ({ default: m.MilestonesPage })));
@@ -63,6 +64,7 @@ export function App() {
               <Route path="/simulations" element={<SimulationsPage />} />
               <Route path="/retire-finder" element={<EarliestRetirePage />} />
               <Route path="/next-moves" element={<NextMovesPage />} />
+              <Route path="/max-spending" element={<MaxSpendingPage />} />
               <Route path="/tax-analytics" element={<TaxAnalyticsPage />} />
               <Route path="/compare" element={<ComparePage />} />
               <Route path="/estate" element={<EstatePage />} />

@@ -51,6 +51,19 @@ export class ProjectionsController {
     return this.householdProjections.nextMoves(householdId, user.id, body ?? {});
   }
 
+  /**
+   * The most a household can spend each year of retirement without running out, for level
+   * spending and for more early on, keeping `leaveBehind` (today's dollars) at the end.
+   */
+  @Post('household/:householdId/max-spending')
+  findHouseholdMaxSpending(
+    @CurrentUser() user: { id: string },
+    @Param('householdId') householdId: string,
+    @Body() body: { scenarioId?: string; leaveBehind?: unknown } = {},
+  ) {
+    return this.householdProjections.maxSpending(householdId, user.id, body ?? {});
+  }
+
   /** The engine input the server would run for a household, without running it. */
   @Post('household/:householdId/input')
   async householdProjectionInput(

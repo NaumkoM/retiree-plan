@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import {
   buildHouseholdProjection,
+  findMaxSpending,
   findNextMoves,
   parseScenarioParameters,
   UnknownMoveError,
@@ -101,6 +102,24 @@ export class HouseholdProjectionService {
       }
       throw error;
     }
+  }
+
+  /** The most the household can spend in retirement without running out. */
+  async maxSpending(
+    householdId: string,
+    userId: string,
+    options: { scenarioId?: string | null; leaveBehind?: unknown } = {},
+  ) {
+    const leaveBehind = options.leaveBehind ?? 0;
+    if (typeof leaveBehind !== 'number' || !Number.isFinite(leaveBehind) || leaveBehind < 0) {
+      throw new BadRequestException('leaveBehind must be an amount of zero or more.');
+    }
+    const built = await this.build(householdId, userId, options.scenarioId);
+    return {
+      scenario: built.scenario,
+      excludedAccounts: built.excludedAccounts,
+      ...findMaxSpending(built.input, { leaveBehind }),
+    };
   }
 
   async monteCarlo(
