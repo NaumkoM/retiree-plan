@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { buildProjectionPayload } from '../src/projection/household-input';
+import { runCashFlowProjection } from '../src/projection/cash-flow';
+import { buildProjectionPayload, knownCostBasis } from '../src/projection/household-input';
 
 describe('buildProjectionPayload', () => {
   it('builds member share timeline from account attribution history', () => {
@@ -98,5 +99,44 @@ describe('buildProjectionPayload', () => {
     expect(payload.cashBalance).toBe(5_000);
     const row = payload.memberTypeShareTimeline.find((r: any) => r.memberId === 'm1');
     expect(row.rrspShare).toBeCloseTo(1, 6);
+  });
+});
+
+describe('non-registered cost and contributions', () => {
+  const household = (accounts: object[]) => ({
+    members: [{ id: 'm1', name: 'A', province: 'ON', dateOfBirth: '1980-01-01', incomeSources: [
+      { type: 'Employment', annualAmount: 120_000 },
+    ] }],
+    accounts,
+  });
+  const nonReg = { id: 'a', type: 'NON_REG', balance: 100_000, annualContribution: 0 };
+
+  it('sends the recorded cost and counts an account without one as having no gain', () => {
+    const payload = buildProjectionPayload(household([
+      { ...nonReg, costBasis: 60_000 }, { ...nonReg, id: 'b', balance: 5_000, costBasis: null },
+    ]), {})!;
+    expect(payload.nonRegInitialAcb).toBe(65_000);
+    expect(buildProjectionPayload(household([nonReg]), {})!.nonRegInitialAcb).toBeUndefined();
+    expect(knownCostBasis([])).toBeUndefined();
+  });
+
+  it('invests the yearly contribution, never more than the year leaves over', () => {
+    const run = (annualContribution: number) => runCashFlowProjection(buildProjectionPayload(
+      household([{ ...nonReg, annualContribution }]), { annualExpenses: 50_000, inflationRate: 0 },
+    )!)[0];
+    const some = run(10_000);
+    expect(some.surplusToNonReg).toBe(10_000);
+    expect(some.surplusToCash).toBeCloseTo(some.netCashFlow - 10_000, 1);
+    expect(some.nonRegAcb).toBeCloseTo(110_000, 1);
+    const tooMuch = run(500_000);
+    expect(tooMuch.surplusToNonReg).toBeCloseTo(tooMuch.netCashFlow, 1);
+    expect(tooMuch.surplusToCash).toBeCloseTo(0, 1);
+  });
+
+  it('stops investing at retirement', () => {
+    const rows = runCashFlowProjection(buildProjectionPayload(
+      household([{ ...nonReg, annualContribution: 10_000 }]), { annualExpenses: 1_000, retirementAge: 65 },
+    )!);
+    expect(rows.find((r) => r.age === 65)!.surplusToNonReg).toBe(0);
   });
 });

@@ -71,7 +71,7 @@ When expenses exceed income (after RRIF minimums), the engine withdraws from acc
 
 **Why this order matters:** The intuition is that you want to drain the most tax-inefficient accounts (RRSP) while the tax cost is lowest (below the clawback threshold), preserve the tax-free accounts (TFSA) as long as possible, and avoid the worst outcome (large RRSP forced draws at 80+ that could be avoided with earlier voluntary draws).
 
-**Pre-retirement:** Investment accounts are completely locked. Only the cash bucket can be drawn from before retirement. This prevents the simulation from accidentally depleting the RRSP or TFSA during the working years.
+**Pre-retirement:** Income normally covers the working years. When it doesn't, the gap is paid from cash, then non-registered, TFSA and, last, the RRSP, whatever the strategy. A year that savings can't cover either counts as the plan running short.
 
 ### OAS Clawback Threshold
 

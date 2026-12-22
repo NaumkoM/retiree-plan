@@ -59,6 +59,59 @@ export function calculateCppBenefit(input: CppBenefitInput): number {
 }
 
 /**
+ * The part of a CPP estimate a person keeps when they stop work before 65.
+ *
+ * An estimate "at 65" assumes contributions carry on until then. CPP averages earnings from 18
+ * to the start of the pension (65 at most) and leaves out the 17% of months with the lowest, so a
+ * few years without pay cost nothing and more than that lower the pension in proportion. A pension
+ * started early averages over fewer years, which softens the reduction.
+ *
+ * Earnings are taken as steady from `workStartAge`; years spent raising young children, which CPP
+ * also leaves out, are not modelled.
+ */
+export function cppWorkFactor(
+  stopWorkAge: number,
+  /** Age the pension starts, or of a death before that: earnings are averaged up to here. */
+  averagedUntil: number,
+  workStartAge: number = CPP_FIGURES.assumedWorkStartAge,
+): number {
+  const first = Math.max(CPP_FIGURES.contributionStartAge, workStartAge);
+  const averageOver = (untilAge: number) =>
+    Math.max(1, untilAge - CPP_FIGURES.contributionStartAge) * (1 - CPP_FIGURES.dropOutShare);
+  const earnedShare = (stop: number, until: number) =>
+    Math.min(1, Math.max(0, Math.min(stop, until) - first) / averageOver(until));
+  const expected = earnedShare(65, 65);
+  return expected > 0 ? Math.min(1, earnedShare(stopWorkAge, Math.min(65, averagedUntil)) / expected) : 1;
+}
+
+export interface CppSurvivorInput {
+  /** The survivor's age this year. */
+  age: number;
+  /** The survivor's own CPP this year. */
+  ownCpp: number;
+  /** What the late spouse's CPP would have been at 65, in this year's dollars. */
+  spouseCppAt65: number;
+  /** Carries the published figures forward from GOVERNMENT_FIGURES_YEAR. */
+  indexFactor?: number;
+}
+
+/**
+ * Annual CPP survivor's pension. A person's own CPP and the survivor's pension together can't
+ * pass the most one retirement pension pays, so someone near the maximum gets little or none.
+ * Service Canada's exact combined formula is not reproduced; the cap stands in for it.
+ */
+export function calculateCppSurvivorPension(input: CppSurvivorInput): number {
+  const { age, ownCpp, spouseCppAt65, indexFactor = 1 } = input;
+  if (spouseCppAt65 <= 0) return 0;
+  const full = age >= 65
+    ? spouseCppAt65 * CPP_FIGURES.survivorShareFrom65
+    : spouseCppAt65 * CPP_FIGURES.survivorShareUnder65
+      + CPP_FIGURES.survivorFlatMonthlyUnder65 * 12 * indexFactor;
+  if (ownCpp <= 0) return full;
+  return Math.min(full, Math.max(0, CPP_FIGURES.maxMonthlyBenefitAt65 * 12 * indexFactor - ownCpp));
+}
+
+/**
  * Calculate annual OAS benefit based on start age, residency, and income.
  * Includes clawback (recovery tax) calculation.
  */

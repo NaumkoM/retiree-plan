@@ -91,7 +91,7 @@ export function runHistoricalBootstrapSimulation(
     trialPaths.push(path);
 
     // Success = savings cover spending and tax in every retirement year
-    const shortfallIdx = firstShortfallYearIndex(projection, input.retirementAge);
+    const shortfallIdx = firstShortfallYearIndex(projection);
     shortfallIndexes.push(shortfallIdx);
     if (shortfallIdx === -1) successCount++;
   }

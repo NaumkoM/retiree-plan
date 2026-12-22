@@ -3,6 +3,7 @@ import {
   Box, Typography, Card, CardContent, Button, Alert, CircularProgress,
   Grid, Chip, Tab, Tabs, Table, TableBody, TableCell, TableContainer,
   TableHead, TableRow, Paper, MenuItem, TextField, Tooltip,
+  FormControlLabel, Switch,
 } from '@mui/material';
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import { useQuery, useMutation } from '@tanstack/react-query';
@@ -39,7 +40,7 @@ function parseParams(s: Scenario) {
 function exportCsv(data: ProjectionYear[]) {
   const header = 'Year,Age,RRSP,TFSA,Non-Reg,Net Worth,Total Income,Expenses,Tax,Net Cash Flow';
   const rows = data.map((d) =>
-    `${d.year},${d.age},${d.rrspBalance ?? 0},${d.tfsaBalance ?? 0},${d.nonRegBalance ?? 0},${d.netWorth},${d.totalIncome},${d.totalExpenses},${d.taxPaid ?? 0},${d.netCashFlow}`
+    `${d.year},${d.age},${d.rrspBalance ?? 0},${d.tfsaBalance ?? 0},${d.nonRegBalance ?? 0},${d.totalNetWorth ?? d.netWorth ?? 0},${d.totalIncome},${d.expenses ?? d.totalExpenses ?? 0},${d.totalTax ?? d.taxPaid ?? 0},${d.netCashFlow}`
   );
   const csv = [header, ...rows].join('\n');
   const blob = new Blob([csv], { type: 'text/csv' });
@@ -54,6 +55,7 @@ function exportCsv(data: ProjectionYear[]) {
 import type { WaterfallYear } from '../components/charts/WaterfallChart';
 import { calcAge } from '../utils/age';
 import { bucketAccounts } from '@retiree-plan/shared';
+import { inTodaysDollars } from '@retiree-plan/finance-engine';
 import { buildProjectionPayload } from '../utils/buildProjectionPayload';
 
 function WaterfallSection({
@@ -125,8 +127,21 @@ export function ProjectionsPage() {
   const defaultScenarioId = searchParams.get('scenarioId') ?? '';
   const [selectedScenarioId, setSelectedScenarioId] = useState(defaultScenarioId);
   const [tab, setTab] = useState(0);
-  const [projectionData, setProjectionData] = useState<ProjectionYear[] | null>(null);
-  const [mcData, setMcData] = useState<MonteCarloResult | null>(null);
+  const [nominalData, setProjectionData] = useState<ProjectionYear[] | null>(null);
+  const [nominalMc, setMcData] = useState<MonteCarloResult | null>(null);
+  const [todaysDollars, setTodaysDollars] = useState(true);
+  /** Inflation of the run on screen, which the amounts were built with. */
+  const [runInflation, setRunInflation] = useState(0);
+  const projectionData = useMemo(
+    () => (nominalData && todaysDollars ? inTodaysDollars(nominalData, runInflation) : nominalData),
+    [nominalData, todaysDollars, runInflation],
+  );
+  const mcData = useMemo(
+    () => (nominalMc && todaysDollars
+      ? { ...nominalMc, percentilesByYear: inTodaysDollars(nominalMc.percentilesByYear, runInflation) }
+      : nominalMc),
+    [nominalMc, todaysDollars, runInflation],
+  );
   const [runError, setRunError] = useState('');
 
   // Register CSV export with the global QuickActionsPanel
@@ -207,6 +222,7 @@ export function ProjectionsPage() {
     if (!payload) { setRunError('Select a scenario and ensure your household has members.'); return; }
     setProjectionData(null);
     setMcData(null);
+    setRunInflation(payload.inflationRate ?? 0);
     runProjection.mutate(payload);
   };
 
@@ -351,6 +367,12 @@ export function ProjectionsPage() {
               );
             })()}
           </Box>
+
+          <FormControlLabel
+            control={<Switch checked={todaysDollars} onChange={(e) => setTodaysDollars(e.target.checked)} />}
+            label={todaysDollars ? "Showing today's dollars (inflation taken out)" : 'Showing future dollars (inflation left in)'}
+            sx={{ mb: 1 }}
+          />
 
           <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ mb: 2 }}>
             <Tab label="Cash Flow" />

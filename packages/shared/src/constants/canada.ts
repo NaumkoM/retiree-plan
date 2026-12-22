@@ -75,6 +75,15 @@ export const CPP_FIGURES = {
   deferralIncreasePerMonth: 0.007,
   earliestStartAge: 60,
   latestStartAge: 70,
+  /** Contributions count from 18; the 17% of months with the lowest earnings are left out. */
+  contributionStartAge: 18,
+  dropOutShare: 0.17,
+  /** When a person is taken to have started full contributions, if the plan doesn't say. */
+  assumedWorkStartAge: 22,
+  /** Survivor's pension: flat monthly part under 65, and the share of the late spouse's pension. */
+  survivorFlatMonthlyUnder65: 238.17,
+  survivorShareUnder65: 0.375,
+  survivorShareFrom65: 0.6,
 } as const;
 
 /** Employment Insurance premiums (outside Quebec) */

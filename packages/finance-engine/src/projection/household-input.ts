@@ -95,6 +95,18 @@ export function toLiabilityEntries(liabilities: any[] | null | undefined): Liabi
   }));
 }
 
+/**
+ * What the non-registered accounts cost, for the gain taxed when they are sold.
+ * An account with no recorded cost counts as having no gain. Undefined when none
+ * has a cost, which the engine reads the same way.
+ */
+export function knownCostBasis(
+  accounts: readonly { balance?: number | null; costBasis?: number | null }[],
+): number | undefined {
+  if (!accounts.some((a) => a.costBasis != null)) return undefined;
+  return accounts.reduce((sum, a) => sum + (a.costBasis ?? a.balance ?? 0), 0);
+}
+
 export interface ProjectionExpense {
   annualAmount: number;
   startAge?: number | null;
@@ -204,6 +216,8 @@ export function buildHouseholdProjection(
   const { rrsp, tfsa, nonReg, cash: cashBal } = buckets.balances;
   const { rrsp: rrspRate, tfsa: tfsaRate, nonReg: nonRegRate, cash: cashRate } = buckets.returnRates;
 
+  const nonRegCost = knownCostBasis(buckets.accounts.nonReg);
+
   const ENGINE_EXCLUDED = new Set(['CPP', 'OAS']);
   const incomeSources = members.flatMap((m: any) =>
     (m.incomeSources ?? [])
@@ -304,6 +318,8 @@ export function buildHouseholdProjection(
     cashBalance: cashBal,
     rrspContribution: buckets.contributions.rrsp,
     tfsaContribution: buckets.contributions.tfsa,
+    nonRegContribution: Math.max(0, buckets.contributions.nonReg),
+    ...(nonRegCost != null ? { nonRegInitialAcb: nonRegCost } : {}),
     rrifConversionAge: p.rrifStartAge ?? 71,
     nonRegTaxDragRate: p.nonRegTaxDragRate ?? 0,
     investSurplus: p.investSurplus ?? false,
@@ -318,6 +334,7 @@ export function buildHouseholdProjection(
     ...(p.flexFloor != null ? { flexSpendingFloor: p.flexFloor } : {}),
     ...(p.flexCeiling != null ? { flexSpendingCeiling: p.flexCeiling } : {}),
     withdrawalStrategy: p.withdrawalStrategy ?? 'oas-optimized',
+    ...(p.survivorCase ? { survivorCase: p.survivorCase } : {}),
   } as CashFlowInput;
   return { input, excludedAccounts: buckets.excluded };
 }
