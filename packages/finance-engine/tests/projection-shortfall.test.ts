@@ -56,7 +56,7 @@ describe('Tax on withdrawals is paid from savings', () => {
 
   it('shows the year savings run short as a negative net cash flow', () => {
     const years = runCashFlowProjection({ ...retiree, rrspBalance: 300_000 });
-    const idx = firstShortfallYearIndex(years, retiree.retirementAge);
+    const idx = firstShortfallYearIndex(years);
     expect(idx).toBeGreaterThan(0);
     expect(years[idx].netCashFlow).toBeLessThan(-1);
     expect(years[idx].totalNetWorth).toBeLessThan(years[idx].expenses);
@@ -110,7 +110,7 @@ describe('Monte Carlo success rate', () => {
     expect(rich.successRate).toBeLessThan(1);
   });
 
-  it('does not count a shortfall before retirement as a failure', () => {
+  it('pays a gap before retirement from savings and does not call it a failure', () => {
     const years = runCashFlowProjection({
       ...retiree,
       currentAge: 50,
@@ -118,8 +118,9 @@ describe('Monte Carlo success rate', () => {
       employmentIncome: 10_000,
       rrspBalance: 3_000_000,
     });
-    expect(years.some((y) => y.age < 60 && y.netCashFlow < -1)).toBe(true);
-    expect(firstShortfallYearIndex(years, 60)).toBe(-1);
+    expect(years.some((y) => y.age < 60 && y.rrspWithdrawal > 0)).toBe(true);
+    expect(years.every((y) => y.netCashFlow >= -1)).toBe(true);
+    expect(firstShortfallYearIndex(years)).toBe(-1);
   });
 
   it('historical bootstrap uses the same test and sorts the failures', () => {

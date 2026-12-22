@@ -524,6 +524,38 @@
               "interestRate"
             ]
           }
+        },
+        "survivorCase": {
+          "type": "object",
+          "properties": {
+            "memberId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "lastAge": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 130
+            },
+            "spendingFactor": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 10
+            },
+            "pensionShare": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "lifeInsurance": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "memberId",
+            "lastAge"
+          ]
         }
       },
       "required": [
@@ -1064,6 +1096,38 @@
               "interestRate"
             ]
           }
+        },
+        "survivorCase": {
+          "type": "object",
+          "properties": {
+            "memberId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "lastAge": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 130
+            },
+            "spendingFactor": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 10
+            },
+            "pensionShare": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "lifeInsurance": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "memberId",
+            "lastAge"
+          ]
         },
         "trials": {
           "type": "integer",

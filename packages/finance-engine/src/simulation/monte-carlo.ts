@@ -76,7 +76,7 @@ export function runMonteCarloSimulation(input: MonteCarloInput): MonteCarloResul
     }
 
     // Success = savings cover spending and tax in every retirement year
-    const depleted = firstShortfallYearIndex(projection, input.retirementAge) !== -1;
+    const depleted = firstShortfallYearIndex(projection) !== -1;
     if (!depleted) successCount++;
   }
 

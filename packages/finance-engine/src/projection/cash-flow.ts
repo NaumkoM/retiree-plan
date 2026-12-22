@@ -1,10 +1,10 @@
 import type { Province } from '@retiree-plan/shared';
 import type { ProjectionYear } from '@retiree-plan/shared';
-import { CAPITAL_GAINS_INCLUSION_RATE, OAS_FIGURES, RRIF_MINIMUM_WITHDRAWAL, RRSP_FIGURES } from '@retiree-plan/shared';
+import { CAPITAL_GAINS_INCLUSION_RATE, CPP_FIGURES, OAS_FIGURES, RRIF_MINIMUM_WITHDRAWAL, RRSP_FIGURES } from '@retiree-plan/shared';
 import { calculateTotalTax, TAX_TABLE_YEAR } from '../tax/canadian-tax.js';
 import { calculatePayrollContributions, type PayrollResult } from '../tax/payroll.js';
 import { resolveTfsaAnnualLimit } from '../contributions/contribution-room.js';
-import { calculateCppBenefit, calculateOasBenefit } from '../benefits/government.js';
+import { calculateCppBenefit, calculateCppSurvivorPension, calculateOasBenefit, cppWorkFactor } from '../benefits/government.js';
 import type { WithdrawalStrategyId, AccountBucket } from '@retiree-plan/shared';
 
 /**
@@ -223,6 +223,31 @@ export interface ProvinceChange {
   province: Province;
 }
 
+/**
+ * What if one person dies early? From the year after `lastAge` the household is one adult:
+ *
+ * - the late person's pay, CPP and OAS stop, and the survivor gets the CPP survivor's pension;
+ * - `pensionShare` of the late person's pensions carries on to the survivor, and all of their
+ *   other income (rent, for example);
+ * - registered and other accounts pass to the survivor untaxed, as a spouse's rollover does;
+ * - the survivor is taxed alone, with no pension splitting;
+ * - yearly RRSP, TFSA and non-registered contributions stop;
+ * - spending is multiplied by `spendingFactor`, and `lifeInsurance` is paid into cash.
+ *
+ * Works only when members carry their ages, and needs a second adult to survive.
+ */
+export interface SurvivorCase {
+  memberId: string;
+  /** The last age the person reaches. */
+  lastAge: number;
+  /** Household spending afterwards, as a share of before. Default 0.7. */
+  spendingFactor?: number;
+  /** Part of the late person's pensions the survivor keeps. Default 0.6. */
+  pensionShare?: number;
+  /** Tax-free lump sum paid the year after, today's dollars. Default 0. */
+  lifeInsurance?: number;
+}
+
 export interface CashFlowInput {
   /** Current age of primary member */
   currentAge: number;
@@ -381,6 +406,8 @@ export interface CashFlowInput {
    * comes off `totalNetWorth`. Default: none.
    */
   liabilities?: LiabilityEntry[];
+  /** Projects the household with one spouse dying early. Default: both reach the end. */
+  survivorCase?: SurvivorCase;
 }
 
 /** Income types that stop at retirement when they have no end age. */
@@ -403,8 +430,32 @@ interface MemberYear {
   retirementAge: number;
   /** This person's age in the projection's last year. */
   endAge: number;
-  /** 18 or older at the start of the projection. */
+  /** 18 or older at the start of the projection, and living. */
   adult: boolean;
+}
+
+/** The late member and who survives them, for the years after a death. */
+interface Passing {
+  memberId: string;
+  survivorId: string;
+  pensionShare: number;
+}
+
+/**
+ * The age a person stops earning, from the work income the plan gives them, or null when the
+ * plan shows no work ahead of them: their CPP estimate then stands as it is.
+ */
+function stopWorkAge(
+  sources: readonly IncomeSourceEntry[],
+  currentAge: number,
+  retirementAge: number,
+  projectionEndAge: number,
+): number | null {
+  const ends = sources
+    .filter((src) => WORK_INCOME_TYPES.has(normalizeIncomeType(src.type)) && src.annualAmount > 0)
+    .map((src) => incomeSourceEndAge(src, retirementAge, projectionEndAge) + 1);
+  const stop = ends.length > 0 ? Math.max(...ends) : 0;
+  return stop > currentAge ? stop : null;
 }
 
 /** Income types that count as eligible pension income at any age. */
@@ -425,6 +476,7 @@ function resolveMemberIncomeByOwnAge(
   memberIncomeSources: MemberIncomeSourceEntry[] | undefined,
   memberYears: Record<string, MemberYear>,
   inflationFactor: number,
+  passing?: Passing | null,
 ): { income: Record<string, number>; eligiblePension: Record<string, number>; work: Record<string, WorkEarnings> } {
   const income = Object.fromEntries(members.map((m) => [m.id, 0])) as Record<string, number>;
   const eligiblePension = Object.fromEntries(members.map((m) => [m.id, 0])) as Record<string, number>;
@@ -435,13 +487,19 @@ function resolveMemberIncomeByOwnAge(
     const start = src.startAge ?? 0;
     const end = incomeSourceEndAge(src, my.retirementAge, my.endAge);
     if (my.age < start || my.age > end) continue;
-    const amount = src.indexToInflation !== false ? src.annualAmount * inflationFactor : src.annualAmount;
-    income[src.memberId] += amount;
     const type = normalizeIncomeType(src.type);
-    if (type === 'EMPLOYMENT') work[src.memberId].employment += amount;
-    if (type === 'SELF_EMPLOYMENT') work[src.memberId].selfEmployment += amount;
-    if (PENSION_INCOME_TYPES.has(type) || (RRIF_INCOME_TYPES.has(type) && my.age >= 65)) {
-      eligiblePension[src.memberId] += amount;
+    let amount = src.indexToInflation !== false ? src.annualAmount * inflationFactor : src.annualAmount;
+    let receiver = src.memberId;
+    if (passing && receiver === passing.memberId) {
+      if (WORK_INCOME_TYPES.has(type) || type === '') continue;
+      if (PENSION_INCOME_TYPES.has(type)) amount *= passing.pensionShare;
+      receiver = passing.survivorId;
+    }
+    income[receiver] += amount;
+    if (type === 'EMPLOYMENT') work[receiver].employment += amount;
+    if (type === 'SELF_EMPLOYMENT') work[receiver].selfEmployment += amount;
+    if (PENSION_INCOME_TYPES.has(type) || (RRIF_INCOME_TYPES.has(type) && memberYears[receiver].age >= 65)) {
+      eligiblePension[receiver] += amount;
     }
   }
   return { income, eligiblePension, work };
@@ -664,6 +722,8 @@ function negated(values: Record<string, number>): Record<string, number> {
   return Object.fromEntries(Object.entries(values).map(([id, v]) => [id, -v]));
 }
 
+const DEFAULT_SURVIVOR_SPENDING = 0.7;
+const DEFAULT_SURVIVOR_PENSION_SHARE = 0.6;
 const MAX_SETTLE_PASSES = 25;
 const SETTLE_TOLERANCE = 0.5;
 
@@ -800,13 +860,12 @@ interface WithdrawalAmounts {
 
 function applyWithdrawalStrategy(inputs: WithdrawalInputs): WithdrawalAmounts {
   const { shortfall, cash, rrsp, tfsa, nonReg, forcedRrspWithdrawal, rrspHeadroom, isWorking, strategy, customOrder } = inputs;
-  if (isWorking) {
-    // Allow cash to cover any expense shortfall during pre-retirement; only RRIF
-    // forced withdrawals come from RRSP.
-    const cashW = Math.min(shortfall, cash);
-    return { cashW, rrspW: forcedRrspWithdrawal, tfsaW: 0, nonRegW: 0 };
-  }
   const availRrsp = Math.max(0, rrsp - forcedRrspWithdrawal);
+  // A gap while working is paid from savings too, leaving the RRSP for last: it is taxed at a
+  // working year's rate and its room is lost.
+  if (isWorking) {
+    return _customOrder(shortfall, cash, availRrsp, tfsa, nonReg, forcedRrspWithdrawal, ['CASH', 'NON_REG', 'TFSA', 'RRSP']);
+  }
   switch (strategy) {
     case 'oas-optimized': return _oasOptimized(shortfall, cash, availRrsp, tfsa, nonReg, rrspHeadroom, forcedRrspWithdrawal);
     case 'rrsp-first':    return _rrspFirst(shortfall, cash, availRrsp, tfsa, nonReg, forcedRrspWithdrawal);
@@ -949,8 +1008,59 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
     ? members.filter((m) => memberStartAge(m) >= 18).map((m) => m.id)
     : memberIdList;
 
+  // The household after one spouse's early death, if the input asks for it.
+  const survivorCase = perMember ? input.survivorCase : undefined;
+  const late = members.find((m) => m.id === survivorCase?.memberId && memberStartAge(m) >= 18);
+  const survivor = late
+    ? members.filter((m) => m.id !== late.id && memberStartAge(m) >= 18)
+        .sort((a, b) => memberStartAge(b) - memberStartAge(a))[0]
+    : undefined;
+  const lastYearTogether = survivorCase && late && survivor
+    ? Math.max(0, survivorCase.lastAge - memberStartAge(late))
+    : Infinity;
+  const passing: Passing | null = late && survivor
+    ? { memberId: late.id, survivorId: survivor.id, pensionShare: survivorCase?.pensionShare ?? DEFAULT_SURVIVOR_PENSION_SHARE }
+    : null;
+
+  // How much of each CPP estimate is kept by stopping work before 65. A fraction the plan gives
+  // is taken as final; it already says how much was earned.
+  const cppKept = (sources: readonly IncomeSourceEntry[], startAge: number, retirementAge: number, averagedUntil: number) => {
+    const stop = stopWorkAge(sources, startAge, retirementAge, startAge + projectionYears);
+    return stop == null ? 1 : cppWorkFactor(stop, averagedUntil);
+  };
+  const memberSources = (id: string) => (input.memberIncomeSources ?? []).filter((src) => src.memberId === id);
+  const memberCppKept: Record<string, number> = Object.fromEntries(perMember
+    ? members.map((m) => [m.id, input.cppBenefitFraction != null && m.cppMonthlyAt65 == null ? 1 : cppKept(
+        memberSources(m.id), memberStartAge(m), m.retirementAge ?? input.retirementAge,
+        Math.max(CPP_FIGURES.earliestStartAge, m.cppStartAge ?? input.cppStartAge),
+      )])
+    : []);
+  const householdCppKept = perMember || input.cppBenefitFraction != null ? 1 : cppKept(
+    input.incomeSources?.length ? input.incomeSources : [{ type: 'EMPLOYMENT', annualAmount: input.employmentIncome }],
+    input.currentAge, input.retirementAge, Math.max(CPP_FIGURES.earliestStartAge, input.cppStartAge),
+  );
+  // The late spouse's CPP at 65, today's dollars: what the survivor's pension is a share of.
+  const lateCppAt65 = !late || !survivorCase ? 0 : calculateCppBenefit({
+    startAge: 65,
+    benefitFraction: input.cppBenefitFraction,
+    monthlyAt65: late.cppMonthlyAt65,
+    indexFactor: taxTableCatchUp,
+  }) * (input.cppBenefitFraction != null && late.cppMonthlyAt65 == null ? 1 : cppKept(
+    memberSources(late.id), memberStartAge(late), late.retirementAge ?? input.retirementAge, survivorCase.lastAge + 1,
+  ));
+
   for (let age = input.currentAge; age <= input.endAge; age++) {
     const yearIndex = age - input.currentAge;
+    const alone = yearIndex > lastYearTogether ? passing : null;
+    const sharesFor = (key: 'rrspShare' | 'tfsaShare' | 'nonRegShare' | 'cashShare') => {
+      const shares = resolveMemberTypeShares(members, input.memberTypeShareTimeline, currentYear + yearIndex, key);
+      if (!alone) return shares;
+      return {
+        ...shares,
+        [alone.memberId]: 0,
+        [alone.survivorId]: (shares[alone.survivorId] ?? 0) + (shares[alone.memberId] ?? 0),
+      };
+    };
     const year = currentYear + yearIndex;
 
     // ── Return rate (glide path or per-year sequence) ─────────────────────────
@@ -967,9 +1077,13 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
 
     // ── Contributions (pre-retirement only) ───────────────────────────────────
     // Contributions are in today's dollars and rise with inflation, like income.
-    const isWorking = age < input.retirementAge;
-    const rrspContribution = isWorking ? (input.rrspContribution ?? 0) * inflationFactor : 0;
-    const tfsaContribution = isWorking ? (input.tfsaContribution ?? 0) * inflationFactor : 0;
+    // A widowed household works as long as the survivor does, and saves nothing new.
+    const isWorking = alone && survivor
+      ? memberStartAge(survivor) + yearIndex < (survivor.retirementAge ?? input.retirementAge)
+      : age < input.retirementAge;
+    const isSaving = isWorking && !alone;
+    const rrspContribution = isSaving ? (input.rrspContribution ?? 0) * inflationFactor : 0;
+    const tfsaContribution = isSaving ? (input.tfsaContribution ?? 0) * inflationFactor : 0;
     // The RRIF minimum is set on the balance at the start of the year.
     const rrspOpening = rrsp;
     rrsp += rrspContribution;
@@ -994,6 +1108,9 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
     const nonRegGrowth = nonReg * nonRegRate; // growth this year
     nonReg += nonRegGrowth;
     cash   *= 1 + cashSavingsRate;
+    if (alone && yearIndex === lastYearTogether + 1) {
+      cash += Math.max(0, survivorCase?.lifeInsurance ?? 0) * inflationFactor;
+    }
 
     // ── Non-registered annual tax drag ────────────────────────────────────────
     // Tax on interest/dividends/realised gains accrued during the year. The drag
@@ -1032,7 +1149,7 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
           age: memberStartAge(m) + yearIndex,
           retirementAge: m.retirementAge ?? input.retirementAge,
           endAge: memberStartAge(m) + projectionYears,
-          adult: memberStartAge(m) >= 18,
+          adult: memberStartAge(m) >= 18 && m.id !== alone?.memberId,
         }]))
       : {};
 
@@ -1042,7 +1159,7 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
     // otherwise each work income is taken to be a different person's.
     let payrolls: { memberId?: string; result: PayrollResult }[] = [];
     if (perMember) {
-      const r = resolveMemberIncomeByOwnAge(members, input.memberIncomeSources, memberYears, inflationFactor);
+      const r = resolveMemberIncomeByOwnAge(members, input.memberIncomeSources, memberYears, inflationFactor, alone);
       memberOtherIncome = r.income;
       memberEligiblePension = r.eligiblePension;
       payrolls = members.map((m) => ({
@@ -1124,8 +1241,16 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
               benefitFraction: input.cppBenefitFraction,
               monthlyAt65: m.cppMonthlyAt65,
               indexFactor: taxTableCatchUp,
-            }) * inflationFactor
+            }) * memberCppKept[m.id] * inflationFactor
           : 0;
+        if (m.id === alone?.survivorId) {
+          memberCpp[m.id] += calculateCppSurvivorPension({
+            age: my.age,
+            ownCpp: memberCpp[m.id],
+            spouseCppAt65: lateCppAt65 * inflationFactor,
+            indexFactor: taxIndex,
+          });
+        }
         memberOasGross[m.id] = my.adult && my.age >= oasStart
           ? calculateOasBenefit({
               startAge: oasStart,
@@ -1143,7 +1268,7 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
             startAge: input.cppStartAge,
             benefitFraction: input.cppBenefitFraction,
             indexFactor: taxTableCatchUp,
-          }) * inflationFactor
+          }) * householdCppKept * inflationFactor
         : 0;
 
       // ── OAS (first pass — no clawback yet; clawback applied after total income known) ──
@@ -1158,7 +1283,8 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
     }
 
     // ── Expenses ──────────────────────────────────────────────────────────────
-    const spendingFactor = resolveSpendingFactor(age, input.spendingPhases);
+    const spendingFactor = resolveSpendingFactor(age, input.spendingPhases)
+      * (alone ? survivorCase?.spendingFactor ?? DEFAULT_SURVIVOR_SPENDING : 1);
     const province = resolveProvince(age, input.province, input.provinceChanges);
     let baseExpenses: number;
     if (input.expenseEntries && input.expenseEntries.length > 0) {
@@ -1183,7 +1309,7 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
     // ── Flex spending guardrails (Guyton-Klinger style) ───────────────────────
     // Clamps expenses within [floor, ceiling] × last-year's real spend level.
     // Only applied in retirement when we have a meaningful prior-year base.
-    if (flexEnabled && !isWorking && prevBaseExpenses !== null) {
+    if (flexEnabled && !isWorking && prevBaseExpenses !== null && yearIndex !== lastYearTogether + 1) {
       const floor   = prevBaseExpenses * (1 + input.inflationRate) * flexFloor;
       const ceiling = prevBaseExpenses * (1 + input.inflationRate) * flexCeiling;
       expenses = Math.max(floor, Math.min(ceiling, expenses));
@@ -1193,7 +1319,11 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
     // ── Debts ─────────────────────────────────────────────────────────────────
     // Payments are cash going out like any other spending; deductible interest
     // (money borrowed to invest) lowers taxable and net income.
-    const debt = stepLiabilities(liabilities, liabilityBalances, age, memberIdList, debtSharers);
+    const debt = stepLiabilities(
+      alone ? liabilities.map((d) => (d.memberId === alone.memberId ? { ...d, memberId: alone.survivorId } : d)) : liabilities,
+      liabilityBalances, age, memberIdList,
+      alone ? debtSharers.filter((id) => id !== alone.memberId) : debtSharers,
+    );
     const livingExpenses = expenses;
     expenses += debt.payments;
     const interestDeduction = debt.deductibleInterest;
@@ -1202,7 +1332,7 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
     // Once the RRSP is converted to a RRIF (default age 71), CRA requires a
     // minimum annual withdrawal whether or not income is needed. Each person's
     // part of the balance follows their own age.
-    const rs = perMember ? resolveMemberTypeShares(members, input.memberTypeShareTimeline, year, 'rrspShare') : {};
+    const rs: Record<string, number> = perMember ? sharesFor('rrspShare') : {};
     const minimumRateAt = (atAge: number) => (atAge >= rrifConversionAge ? getRRIFMinRate(atAge) : 0);
     const rrifMinimumRate = perMember
       ? members.reduce((sum, m) => sum + (rs[m.id] ?? 0) * minimumRateAt(memberYears[m.id].age), 0)
@@ -1266,7 +1396,7 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
     const rrspHeadroom = !isWorking
       ? Math.max(
           0,
-          OAS_FIGURES.clawbackThreshold * taxIndex * (perMember ? Math.max(1, adultCount) : 1)
+          OAS_FIGURES.clawbackThreshold * taxIndex * (perMember ? Math.max(1, adultCount - (alone ? 1 : 0)) : 1)
             - knownTaxableIncome,
         )
       : 0;
@@ -1303,10 +1433,10 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
       const memberShares: Record<'rrsp' | 'tfsa' | 'nonReg' | 'cash', Record<string, number>> | null =
         members.length > 0
           ? {
-              rrsp: resolveMemberTypeShares(members, input.memberTypeShareTimeline, year, 'rrspShare'),
-              tfsa: resolveMemberTypeShares(members, input.memberTypeShareTimeline, year, 'tfsaShare'),
-              nonReg: resolveMemberTypeShares(members, input.memberTypeShareTimeline, year, 'nonRegShare'),
-              cash: resolveMemberTypeShares(members, input.memberTypeShareTimeline, year, 'cashShare'),
+              rrsp: sharesFor('rrspShare'),
+              tfsa: sharesFor('tfsaShare'),
+              nonReg: sharesFor('nonRegShare'),
+              cash: sharesFor('cashShare'),
             }
           : null;
       // Every taxable item of the year except OAS, which depends on the clawback.
@@ -1506,7 +1636,7 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
     // When `investSurplus: true` the surplus is directly invested in non-reg;
     // otherwise the planned non-registered contribution is, as far as it goes.
     const surplusAmount = Math.max(0, netCashFlow);
-    const nonRegContribution = isWorking ? Math.max(0, input.nonRegContribution ?? 0) * inflationFactor : 0;
+    const nonRegContribution = isSaving ? Math.max(0, input.nonRegContribution ?? 0) * inflationFactor : 0;
     const surplusToNonReg = investSurplus ? surplusAmount : Math.min(surplusAmount, nonRegContribution);
     const surplusToCash   = surplusAmount - surplusToNonReg;
     if (surplusToNonReg > 0) {
@@ -1584,22 +1714,20 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
  * Index of the first year in which the plan runs short, or -1 if it never does.
  *
  * Withdrawals stop at each account's balance, so savings never go below zero
- * on their own. A plan runs short when, in retirement, the accounts can no
- * longer cover the year's spending and tax: the year ends with a negative net
- * cash flow. Years before retirement are not counted, because the projection
- * only draws on cash savings while working. A negative savings balance
+ * on their own. A plan runs short when income and every account together can
+ * no longer cover the year's spending and tax: the year ends with a negative
+ * net cash flow, before or after retirement. A negative savings balance
  * (possible only from unusual input) also counts as running short. Debt does
  * not: net worth can be below zero while a mortgage is being paid down.
  */
 export function firstShortfallYearIndex(
   projection: ProjectionYear[],
-  retirementAge: number,
   tolerance = 1,
 ): number {
   return projection.findIndex(
     (yr) =>
       yr.totalNetWorth + (yr.liabilityBalance ?? 0) < 0 ||
-      (yr.age >= retirementAge && yr.netCashFlow < -tolerance),
+      yr.netCashFlow < -tolerance,
   );
 }
 

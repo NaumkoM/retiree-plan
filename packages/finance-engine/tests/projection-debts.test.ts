@@ -171,7 +171,7 @@ describe('Debts in the projection', () => {
     };
     const years = runCashFlowProjection(young);
     expect(years[0].totalNetWorth).toBeLessThan(0);
-    const idx = firstShortfallYearIndex(years, young.retirementAge);
+    const idx = firstShortfallYearIndex(years);
     expect(idx === -1 || years[idx].age >= young.retirementAge).toBe(true);
   });
 

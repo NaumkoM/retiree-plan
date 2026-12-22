@@ -71,7 +71,7 @@ export function compareWithdrawalStrategies(
     );
     const portfolioDepletionAge = depletionYear?.age ?? null;
 
-    const shortfallIndex = firstShortfallYearIndex(years, baseInput.retirementAge);
+    const shortfallIndex = firstShortfallYearIndex(years);
 
     return {
       strategyId,

@@ -334,6 +334,7 @@ export function buildHouseholdProjection(
     ...(p.flexFloor != null ? { flexSpendingFloor: p.flexFloor } : {}),
     ...(p.flexCeiling != null ? { flexSpendingCeiling: p.flexCeiling } : {}),
     withdrawalStrategy: p.withdrawalStrategy ?? 'oas-optimized',
+    ...(p.survivorCase ? { survivorCase: p.survivorCase } : {}),
   } as CashFlowInput;
   return { input, excludedAccounts: buckets.excluded };
 }
