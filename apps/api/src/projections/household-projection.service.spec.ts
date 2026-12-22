@@ -26,10 +26,16 @@ const household = {
 };
 const expenses = [{ annualAmount: 70_000, startAge: null, endAge: null, indexToInflation: true }];
 
+const goals = [
+  { id: 'g1', name: 'Trip', targetAmount: 10_000, targetAge: 63, priority: 'discretionary', category: 'lifestyle' },
+  { id: 'g2', name: 'Roof', targetAmount: 15_000, targetAge: 60, priority: 'essential', category: 'purchase' },
+];
+
 function service(found: any = household) {
   const prisma = {
     household: { findFirst: vi.fn(async ({ where }: any) => (where.userId === 'u1' ? found : null)) },
     expense: { findMany: vi.fn(async () => expenses) },
+    goal: { findMany: vi.fn(async () => goals) },
   } as any;
   return new HouseholdProjectionService(prisma, new ProjectionsService(prisma, {} as any));
 }
@@ -94,6 +100,12 @@ describe('HouseholdProjectionService', () => {
     for (const leaveBehind of [-1, 'lots', Infinity]) {
       await expect(service().maxSpending('h1', 'u1', { leaveBehind })).rejects.toBeInstanceOf(BadRequestException);
     }
+  });
+
+  it('pays for the stored goals in priority order, and only for the household\'s own user', async () => {
+    const result = await service().goals('h1', 'u1', 's1');
+    expect(result.goals.map((g) => g.id)).toEqual(['g2', 'g1']);
+    await expect(service().goals('h1', 'someone-else')).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it('refuses another user\'s household and an unknown scenario', async () => {
