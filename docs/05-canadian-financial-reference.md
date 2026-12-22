@@ -50,7 +50,7 @@ This document captures key Canadian financial rules and concepts that the financ
 ### OAS (Old Age Security)
 - Available at age 65 (can defer to 70 for 0.6%/month increase = 36% at 70).
 - Maximum monthly (late 2026): $762.50, and 10% more from age 75 (indexed quarterly to CPI).
-- Clawback (recovery tax): 15% on net income above threshold ($95,323 for 2026; net income includes the OAS itself).
+- Clawback (recovery tax): 15% on net income above threshold ($95,323 for 2026, $97,801 for 2027; net income includes the OAS itself).
 - Fully clawed back at ~$155,000+ income.
 - 40 years of Canadian residency for full OAS; pro-rated for 10-40 years.
 

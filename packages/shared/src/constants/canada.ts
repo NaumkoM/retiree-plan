@@ -34,43 +34,14 @@ export const PROVINCE_NAMES: Record<Province, string> = {
   YT: 'Yukon',
 };
 
-/**
- * Year of the tax and benefit figures in this file and in the engine's tax tables. A projection
- * that starts later carries them forward with the plan's inflation. To update: replace every
- * figure below and in `finance-engine/src/tax/canadian-tax.ts`, then this year (ADR 0008).
- */
-export const GOVERNMENT_FIGURES_YEAR = 2026;
-
-/** Federal tax brackets */
-export const FEDERAL_TAX_BRACKETS = [
-  { min: 0, max: 58_523, rate: 0.14 },
-  { min: 58_523, max: 117_045, rate: 0.205 },
-  { min: 117_045, max: 181_440, rate: 0.26 },
-  { min: 181_440, max: 258_482, rate: 0.29 },
-  { min: 258_482, max: Infinity, rate: 0.33 },
-] as const;
-
-/** Basic personal amount (federal) */
-export const FEDERAL_BASIC_PERSONAL_AMOUNT = 16_452;
-
-/**
- * Basic personal amount for income in the top federal bracket. It falls from the full amount to
- * this one across the second-highest bracket.
- */
-export const FEDERAL_BASIC_PERSONAL_AMOUNT_TOP = 14_829;
-
-/** CPP benefit and contribution figures. The basic exemption is not indexed. */
-export const CPP_FIGURES = {
-  maxPensionableEarnings: 74_600,
-  /** Second earnings ceiling, for CPP2. */
-  secondMaxPensionableEarnings: 85_000,
+/** CPP rules that do not change from year to year. The yearly figures are in `government-figures.ts`. */
+export const CPP_RULES = {
+  /** Not indexed. */
   basicExemption: 3_500,
-  employeeRate: 0.0595,
-  /** Part of `employeeRate` that is the CPP enhancement: a deduction, not a credit. */
+  /** The CPP enhancement, part of the employee rate: a deduction, not a credit. */
   enhancedEmployeeRate: 0.01,
   /** CPP2 rate on earnings between the two ceilings: a deduction. */
   secondEmployeeRate: 0.04,
-  maxMonthlyBenefitAt65: 1_507.65,
   earlyReductionPerMonth: 0.006,
   deferralIncreasePerMonth: 0.007,
   earliestStartAge: 60,
@@ -80,27 +51,15 @@ export const CPP_FIGURES = {
   dropOutShare: 0.17,
   /** When a person is taken to have started full contributions, if the plan doesn't say. */
   assumedWorkStartAge: 22,
-  /** Survivor's pension: flat monthly part under 65, and the share of the late spouse's pension. */
-  survivorFlatMonthlyUnder65: 238.17,
+  /** Survivor's pension: the share of the late spouse's pension. */
   survivorShareUnder65: 0.375,
   survivorShareFrom65: 0.6,
 } as const;
 
-/** Employment Insurance premiums (outside Quebec) */
-export const EI_FIGURES = {
-  maxInsurableEarnings: 68_900,
-  employeeRate: 0.0163,
-} as const;
-
-/** Canada employment amount: a federal credit for people with employment income. */
-export const CANADA_EMPLOYMENT_AMOUNT = 1_501;
-
-/** OAS figures. The monthly amount is October to December 2026, ages 65 to 74. */
-export const OAS_FIGURES = {
-  maxMonthlyBenefit: 762.5,
+/** OAS rules that do not change from year to year. */
+export const OAS_RULES = {
   /** Permanent increase from the month after turning 75. */
   increaseAt75: 0.1,
-  clawbackThreshold: 95_323,
   clawbackRate: 0.15,
   deferralIncreasePerMonth: 0.006,
   yearsForFullOAS: 40,
@@ -108,10 +67,9 @@ export const OAS_FIGURES = {
   latestStartAge: 70,
 } as const;
 
-/** RRSP figures */
-export const RRSP_FIGURES = {
+/** RRSP rules that do not change from year to year. */
+export const RRSP_RULES = {
   contributionRateOfEarnedIncome: 0.18,
-  maxContribution: 33_810,
   overContributionBuffer: 2_000,
   conversionDeadlineAge: 71,
 } as const;

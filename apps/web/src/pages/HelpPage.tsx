@@ -29,6 +29,23 @@ import PsychologyIcon from '@mui/icons-material/Psychology';
 import EmojiObjectsIcon from '@mui/icons-material/EmojiObjects';
 import SavingsOutlinedIcon from '@mui/icons-material/SavingsOutlined';
 import SecurityIcon from '@mui/icons-material/Security';
+import { governmentFigures, OAS_RULES, TFSA_ANNUAL_LIMITS } from '@retiree-plan/shared';
+
+// The guide quotes the figures the projections use, so it moves to a new year with them.
+const FIGURES = governmentFigures();
+const YEAR = FIGURES.year;
+const money = (amount: number) => `$${amount.toLocaleString('en-CA', { maximumFractionDigits: 2 })}`;
+const roundTo = (amount: number, step: number) => Math.round(amount / step) * step;
+const RRSP_MAX = money(FIGURES.rrspMaxContribution);
+const TFSA_LIMIT = money(TFSA_ANNUAL_LIMITS[YEAR]);
+const TFSA_TOTAL = money(
+  Object.entries(TFSA_ANNUAL_LIMITS).reduce((sum, [year, limit]) => (Number(year) <= YEAR ? sum + limit : sum), 0),
+);
+const CPP_MONTHLY = FIGURES.cpp.maxMonthlyBenefitAt65;
+const OAS_ANNUAL = FIGURES.oas.maxMonthlyBenefit * 12;
+const OAS_CLAWBACK_START = money(FIGURES.oas.clawbackThreshold);
+const oasGoneAt = (yearly: number) =>
+  money(roundTo(FIGURES.oas.clawbackThreshold + yearly / OAS_RULES.clawbackRate, 1_000));
 
 interface FaqItem {
   q: string;
@@ -160,7 +177,7 @@ const SECTIONS: Section[] = [
       },
       {
         q: 'How is OAS clawback calculated?',
-        a: 'For 2026, OAS begins clawback at $95,323 of net income at a rate of 15 cents per dollar above the threshold.',
+        a: `For ${YEAR}, OAS begins clawback at ${OAS_CLAWBACK_START} of net income at a rate of 15 cents per dollar above the threshold.`,
       },
     ],
   },
@@ -509,7 +526,7 @@ const GUIDE_STEPS: GuideStep[] = [
       },
       {
         heading: 'The OAS clawback trap',
-        body: 'If your net income exceeds $95,323 (2026), CRA claws back OAS at 15 cents per dollar above the threshold — fully eliminated at ~$155,000. Large RRIF minimums at age 75–80 routinely push retirees into this trap without planning.',
+        body: `If your net income exceeds ${OAS_CLAWBACK_START} (${YEAR}), CRA claws back OAS at 15 cents per dollar above the threshold — fully eliminated at ~${oasGoneAt(OAS_ANNUAL)}. Large RRIF minimums at age 75–80 routinely push retirees into this trap without planning.`,
         type: 'warning',
       },
       {
@@ -549,14 +566,14 @@ const GUIDE_STEPS: GuideStep[] = [
         type: 'check',
       },
       {
-        heading: '2026 RRSP limits',
-        body: 'Maximum new room = 18% of prior-year earned income, up to $33,810. Unused room carries forward indefinitely. Contribution deadline: 60 days after December 31 (typically March 1). RRSP must convert to RRIF by December 31 of the year you turn 71.',
+        heading: `${YEAR} RRSP limits`,
+        body: `Maximum new room = 18% of prior-year earned income, up to ${RRSP_MAX}. Unused room carries forward indefinitely. Contribution deadline: 60 days after December 31 (typically March 1). RRSP must convert to RRIF by December 31 of the year you turn 71.`,
         type: 'warning',
       },
     ],
     action: { label: 'Go to Simulations → RRSP Meltdown', path: '/simulations' },
     stats: [
-      { value: '$33,810', label: '2026 RRSP annual contribution limit', color: '#A29BFE' },
+      { value: RRSP_MAX, label: `${YEAR} RRSP annual contribution limit`, color: '#A29BFE' },
       { value: 'Age 71', label: 'RRSP → RRIF conversion deadline', color: '#6C63FF' },
       { value: '$40–120K', label: 'Typical lifetime tax saving from meltdown', color: '#00C49F' },
     ],
@@ -586,7 +603,7 @@ const GUIDE_STEPS: GuideStep[] = [
     details: [
       {
         heading: 'Room calculation',
-        body: 'Every Canadian 18+ accumulates $7,000 new TFSA room per year (2026; $7,500 in 2027). Total cumulative room since 2009 through 2026 is $109,000 if you have never contributed. Withdrawals re-add room the following January 1 — you never permanently lose room.',
+        body: `Every Canadian 18+ accumulates ${TFSA_LIMIT} of new TFSA room in ${YEAR}. Total cumulative room since 2009 through ${YEAR} is ${TFSA_TOTAL} if you have never contributed. Withdrawals re-add room the following January 1 — you never permanently lose room.`,
         type: 'info',
       },
       {
@@ -602,8 +619,8 @@ const GUIDE_STEPS: GuideStep[] = [
     ],
     action: { label: 'Go to Accounts', path: '/accounts' },
     stats: [
-      { value: '$7,000', label: '2026 annual TFSA limit', color: '#00C49F' },
-      { value: '$109,000', label: 'Total cumulative room since 2009', color: '#00B894' },
+      { value: TFSA_LIMIT, label: `${YEAR} annual TFSA limit`, color: '#00C49F' },
+      { value: TFSA_TOTAL, label: 'Total cumulative room since 2009', color: '#00B894' },
       { value: '0%', label: 'Tax on TFSA withdrawals', color: '#6C63FF' },
     ],
     externalLinks: [
@@ -1074,34 +1091,34 @@ const GUIDE_STEPS: GuideStep[] = [
   },
   {
     number: 26,
-    title: 'Quick Reference: Key Numbers for 2026',
+    title: `Quick Reference: Key Numbers for ${YEAR}`,
     icon: <InfoOutlinedIcon />,
     color: '#455a64',
     concept:
-      'All key Canadian retirement planning limits and rates for 2026. These are the actual figures applied in every projection run in this system.',
+      `All key Canadian retirement planning limits and rates for ${YEAR}. These are the actual figures applied in every projection run in this system.`,
     details: [],
     table: {
       headers: ['Item', 'Amount / Rate'],
       rows: [
-        ['RRSP annual contribution limit', '$33,810 (or 18% of prior-year earned income, whichever is less)'],
-        ['TFSA annual limit', '$7,000'],
-        ['TFSA cumulative room (2009–2026)', '$109,000'],
-        ['CPP maximum monthly benefit (age 65)', '$1,507.65/month = $18,092/year'],
+        ['RRSP annual contribution limit', `${RRSP_MAX} (or 18% of prior-year earned income, whichever is less)`],
+        ['TFSA annual limit', TFSA_LIMIT],
+        [`TFSA cumulative room (2009–${YEAR})`, TFSA_TOTAL],
+        [`CPP maximum monthly benefit (age 65, ${FIGURES.cpp.benefitAmountsYear})`, `${money(CPP_MONTHLY)}/month = ${money(Math.round(CPP_MONTHLY * 12))}/year`],
         ['CPP early reduction (before 65)', '−0.6% per month; max −36% at 60'],
         ['CPP deferral credit (after 65)', '+0.7% per month; max +42% at 70'],
-        ['OAS maximum monthly benefit (age 65)', '$762.50/month = $9,150/year'],
-        ['OAS deferral credit (after 65)', '+0.6% per month (max +36% at age 70 = $12,444/year)'],
+        [`OAS maximum monthly benefit (age 65, ${FIGURES.oas.amountPeriod})`, `${money(FIGURES.oas.maxMonthlyBenefit)}/month = ${money(OAS_ANNUAL)}/year`],
+        ['OAS deferral credit (after 65)', `+0.6% per month (max +36% at age 70 = ${money(Math.round(OAS_ANNUAL * 1.36))}/year)`],
         ['OAS increase at 75', '+10%'],
-        ['OAS clawback threshold', '$95,323 net income'],
+        ['OAS clawback threshold', `${OAS_CLAWBACK_START} net income`],
         ['OAS clawback rate', '15 cents per dollar above threshold'],
-        ['OAS fully eliminated at', '~$155,000 net income (~$161,000 from age 75)'],
+        ['OAS fully eliminated at', `~${oasGoneAt(OAS_ANNUAL)} net income (~${oasGoneAt(OAS_ANNUAL * (1 + OAS_RULES.increaseAt75))} from age 75)`],
         ['RRIF minimum at age 71', '5.28% of January 1 balance'],
         ['RRIF minimum at age 75', '5.82%'],
         ['RRIF minimum at age 80', '6.82%'],
         ['RRIF minimum at age 85', '8.51%'],
         ['RRIF minimum at age 90', '11.92%'],
         ['RRIF minimum at age 95+', '20.00%'],
-        ['Federal basic personal amount', '$16,452'],
+        ['Federal basic personal amount', money(FIGURES.federalBasicPersonalAmount)],
         ['Capital gains inclusion rate', '50%'],
         ['RRSP contribution deadline', '60 days after December 31 (typically March 1)'],
         ['RRSP → RRIF conversion deadline', 'December 31 of year you turn 71'],

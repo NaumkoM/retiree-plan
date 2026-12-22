@@ -1,7 +1,6 @@
-import { RRSP_FIGURES, TFSA_ANNUAL_LIMITS } from '@retiree-plan/shared';
+import { governmentFigures, RRSP_RULES, TFSA_ANNUAL_LIMITS } from '@retiree-plan/shared';
 
 const TFSA_START_YEAR = 2009;
-const CURRENT_YEAR = new Date().getUTCFullYear();
 const TFSA_LIMIT_YEARS = Object.keys(TFSA_ANNUAL_LIMITS)
   .map((year) => Number(year))
   .sort((a, b) => a - b);
@@ -67,11 +66,11 @@ export function resolveTfsaAnnualLimit(year: number, inflationRate = 0): number 
   return Math.round(grown / 500) * 500;
 }
 
-function calculateTfsaCumulativeRoom(yearTurned18: number): number {
+function calculateTfsaCumulativeRoom(yearTurned18: number, currentYear: number): number {
   const startYear = Math.max(TFSA_START_YEAR, yearTurned18);
   let total = 0;
 
-  for (let year = startYear; year <= CURRENT_YEAR; year += 1) {
+  for (let year = startYear; year <= currentYear; year += 1) {
     total += resolveTfsaAnnualLimit(year);
   }
 
@@ -79,20 +78,21 @@ function calculateTfsaCumulativeRoom(yearTurned18: number): number {
 }
 
 export function calculateContributionRoom(input: ContributionRoomInput): ContributionRoomResult {
+  const currentYear = new Date().getFullYear();
   const annualNewRrspRoom = Math.min(
-    input.priorYearIncome * RRSP_FIGURES.contributionRateOfEarnedIncome,
-    RRSP_FIGURES.maxContribution,
+    input.priorYearIncome * RRSP_RULES.contributionRateOfEarnedIncome,
+    governmentFigures(currentYear).rrspMaxContribution,
   );
 
   let projectedRrspRoomAtRetirement = input.currentRrspRoom;
   for (let age = input.currentAge; age < input.retirementAge; age += 1) {
-    const generatedRoom = age <= RRSP_FIGURES.conversionDeadlineAge ? annualNewRrspRoom : 0;
+    const generatedRoom = age <= RRSP_RULES.conversionDeadlineAge ? annualNewRrspRoom : 0;
     projectedRrspRoomAtRetirement += generatedRoom - input.annualRrspContribution;
   }
 
   const yearTurned18 = parseYearTurned18(input.dateOfBirth);
-  const totalCumulativeTfsaRoom = calculateTfsaCumulativeRoom(yearTurned18);
-  const annualTfsaLimit = resolveTfsaAnnualLimit(CURRENT_YEAR);
+  const totalCumulativeTfsaRoom = calculateTfsaCumulativeRoom(yearTurned18, currentYear);
+  const annualTfsaLimit = resolveTfsaAnnualLimit(currentYear);
 
   let projectedTfsaRoomAtRetirement = input.currentTfsaRoom;
   for (let age = input.currentAge; age < input.retirementAge; age += 1) {
@@ -104,7 +104,7 @@ export function calculateContributionRoom(input: ContributionRoomInput): Contrib
       currentRoom: input.currentRrspRoom,
       annualNewRoom: annualNewRrspRoom,
       projectedRoomAtRetirement: projectedRrspRoomAtRetirement,
-      overContribution: input.currentRrspRoom < -RRSP_FIGURES.overContributionBuffer,
+      overContribution: input.currentRrspRoom < -RRSP_RULES.overContributionBuffer,
     },
     tfsa: {
       currentRoom: input.currentTfsaRoom,

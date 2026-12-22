@@ -5,7 +5,9 @@ import {
   calculateProvincialTax,
   calculateTotalTax,
 } from '../src/tax/canadian-tax.js';
-import { FEDERAL_TAX_BRACKETS } from '@retiree-plan/shared';
+import { governmentFigures } from '@retiree-plan/shared';
+
+const FEDERAL_TAX_BRACKETS = governmentFigures(2026).federalTaxBrackets;
 
 describe('Canadian Tax Engine', () => {
   describe('calculateBracketTax', () => {

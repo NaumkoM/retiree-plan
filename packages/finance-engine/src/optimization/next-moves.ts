@@ -7,14 +7,14 @@
  * passes the ones already accepted and the rest are measured on top of those.
  */
 import type { Province, WithdrawalStrategyId } from '@retiree-plan/shared';
-import { CAPITAL_GAINS_INCLUSION_RATE, CPP_FIGURES, WITHDRAWAL_STRATEGY_IDS } from '@retiree-plan/shared';
+import { CAPITAL_GAINS_INCLUSION_RATE, CPP_RULES, governmentFigures, WITHDRAWAL_STRATEGY_IDS } from '@retiree-plan/shared';
 import {
   incomeSourceEndAge,
   runCashFlowProjection,
   type CashFlowInput,
   type MemberDescriptor,
 } from '../projection/cash-flow.js';
-import { calculateTotalTax, TAX_TABLE_YEAR } from '../tax/canadian-tax.js';
+import { calculateTotalTax } from '../tax/canadian-tax.js';
 import {
   outcomeOf, planYears, withLongerLife, withLowerReturns, type PlanOutcome, type PlanYear,
 } from './plan-outcome.js';
@@ -202,7 +202,7 @@ function taxOnSale(input: CashFlowInput, amount: number): number {
   const gain = amount * Math.max(0, 1 - cost / input.nonRegBalance);
   if (gain <= 0) return 0;
   const thisYear = runCashFlowProjection({ ...input, endAge: input.currentAge })[0];
-  const index = Math.pow(1 + input.inflationRate, Math.max(0, thisYear.year - TAX_TABLE_YEAR));
+  const index = Math.pow(1 + input.inflationRate, Math.max(0, thisYear.year - governmentFigures().year));
   const extraTax = (income: number, taxable: number, province: Province) =>
     calculateTotalTax(income + taxable, province, index).totalTax - calculateTotalTax(income, province, index).totalTax;
   const adults = adultsOf(input);
@@ -220,7 +220,7 @@ function taxOnSale(input: CashFlowInput, amount: number): number {
 }
 
 const KINDS: Record<string, MoveKind> = {
-  cpp: pensionStart('cppStartAge', 'CPP', CPP_FIGURES.earliestStartAge),
+  cpp: pensionStart('cppStartAge', 'CPP', CPP_RULES.earliestStartAge),
   oas: pensionStart('oasStartAge', 'OAS', 65),
 
   /** Which account pays for retirement first. */
