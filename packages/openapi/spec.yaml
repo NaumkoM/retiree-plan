@@ -185,6 +185,79 @@ paths:
       responses:
         '200': { description: Success rate and percentiles by year, plus left-out accounts }
 
+  /projections/household/{householdId}/next-moves:
+    post:
+      summary: The changes that would improve a household's own plan most
+      description: >
+        Runs the full projection once for each change (CPP and OAS start ages, withdrawal
+        order, early RRIF, paying off a debt, TFSA room, spare cash, working a year longer,
+        spending less) on top of the accepted ones, and returns those that help, best first.
+        Every amount is in today's dollars.
+      operationId: findHouseholdNextMoves
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: householdId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                scenarioId: { type: string }
+                accepted:
+                  type: array
+                  maxItems: 50
+                  items: { type: string }
+                  description: Ids of moves already accepted, in order
+      responses:
+        '200':
+          description: The stored plan, the plan with accepted moves, the ranked moves and those out of reach
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  scenario: { type: object, nullable: true, properties: { id: { type: string }, name: { type: string } } }
+                  plan: { $ref: '#/components/schemas/PlanOutcome' }
+                  current: { $ref: '#/components/schemas/PlanOutcome' }
+                  currentYears: { type: array, items: { $ref: '#/components/schemas/PlanYear' } }
+                  accepted:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        title: { type: string }
+                        difference: { $ref: '#/components/schemas/PlanOutcome' }
+                  moves:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        title: { type: string }
+                        detail: { type: string }
+                        caution: { type: string, nullable: true }
+                        lifestyle: { type: boolean, description: Changes how the household lives }
+                        outcome: { $ref: '#/components/schemas/PlanOutcome' }
+                        difference: { $ref: '#/components/schemas/PlanOutcome' }
+                        stillHelps:
+                          type: object
+                          properties:
+                            lowerReturns: { type: boolean }
+                            longerLife: { type: boolean }
+                        years: { type: array, items: { $ref: '#/components/schemas/PlanYear' } }
+                  outOfReach:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        title: { type: string }
+                        reason: { type: string }
+        '400': { description: An accepted move that does not fit this plan }
+        '404': { description: Household or scenario not found for this user }
+
   /projections/household/{householdId}/input:
     post:
       summary: The engine input the server would run for a household
@@ -231,6 +304,25 @@ components:
       bearerFormat: JWT
 
   schemas:
+    PlanOutcome:
+      type: object
+      description: What a plan comes to, in today's dollars (differences leave out firstShortfallAge)
+      properties:
+        afterTaxEstate: { type: number }
+        unpaidSpending: { type: number }
+        firstShortfallAge: { type: number, nullable: true }
+        lifetimeTax: { type: number }
+        governmentBenefits: { type: number }
+        debtInterest: { type: number }
+    PlanYear:
+      type: object
+      properties:
+        year: { type: integer }
+        age: { type: number }
+        netWorth: { type: number }
+        income: { type: number }
+        tax: { type: number }
+        spending: { type: number }
     RegisterInput:
       type: object
       required: [email, password]

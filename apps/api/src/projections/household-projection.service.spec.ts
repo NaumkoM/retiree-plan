@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { buildProjectionPayload } from '@retiree-plan/finance-engine';
 import { ProjectionsService } from './projections.service';
 import { HouseholdProjectionService } from './household-projection.service';
@@ -62,6 +62,27 @@ describe('HouseholdProjectionService', () => {
     expect(result.trials).toBe(100);
     expect(result.percentilesByYear.length).toBeGreaterThan(10);
     expect(result.excludedAccounts).toHaveLength(1);
+  });
+
+  it('ranks next moves on the stored plan and measures the rest on top of accepted ones', async () => {
+    const withRoom = {
+      ...household,
+      members: household.members.map((m) => ({ ...m, tfsaContributionRoom: m.id === 'm1' ? 20_000 : null })),
+      accounts: [...household.accounts, { id: 'a4', name: 'Broker', type: 'NON_REG', balance: 100_000, taxAttributionHistory: [] }],
+    };
+    const first = await service(withRoom).nextMoves('h1', 'u1', { scenarioId: 's1' });
+    expect(first.scenario?.id).toBe('s1');
+    expect(first.moves.length).toBeGreaterThan(0);
+    expect(first.moves.some((m) => m.id === 'tfsa:household:room')).toBe(true);
+    const next = await service(withRoom).nextMoves('h1', 'u1', { scenarioId: 's1', accepted: [first.moves[0].id] });
+    expect(next.accepted.map((a) => a.id)).toEqual([first.moves[0].id]);
+    expect(next.current).toEqual(first.moves[0].outcome);
+  });
+
+  it('answers 400 for accepted moves it cannot read or that no longer fit', async () => {
+    for (const accepted of ['cpp:m1:70', [1], ['cpp:gone:70'], Array(51).fill('cpp:m1:70')]) {
+      await expect(service().nextMoves('h1', 'u1', { accepted })).rejects.toBeInstanceOf(BadRequestException);
+    }
   });
 
   it('refuses another user\'s household and an unknown scenario', async () => {

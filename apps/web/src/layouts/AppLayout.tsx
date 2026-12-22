@@ -32,6 +32,7 @@ import AccountBalanceIcon from '@mui/icons-material/AccountBalance';
 import CompareArrowsIcon from '@mui/icons-material/CompareArrows';
 import TimelineIcon from '@mui/icons-material/Timeline';
 import CasinoIcon from '@mui/icons-material/Casino';
+import ChecklistIcon from '@mui/icons-material/Checklist';
 import EmojiPeopleIcon from '@mui/icons-material/EmojiPeople';
 import BarChartIcon from '@mui/icons-material/BarChart';
 import SettingsIcon from '@mui/icons-material/Settings';
@@ -64,6 +65,7 @@ const NAV_ITEMS = [
   { label: 'Decisions',    path: '/decisions',     icon: <ArticleIcon /> },
   { label: 'Scenarios',    path: '/scenarios',     icon: <CompareArrowsIcon />,          tourId: 'nav-scenarios' },
   { label: 'Projections',  path: '/projections',   icon: <TimelineIcon />,               tourId: 'nav-projections' },
+  { label: 'Next Moves',   path: '/next-moves',    icon: <ChecklistIcon /> },
   { label: 'Simulations',  path: '/simulations',   icon: <CasinoIcon />,                 tourId: 'nav-simulations' },
   { label: 'Retire Finder',path: '/retire-finder', icon: <EmojiPeopleIcon /> },
   { label: 'Tax Analytics',path: '/tax-analytics', icon: <BarChartIcon />,               tourId: 'nav-tax' },
@@ -323,7 +325,7 @@ export function AppLayout() {
       </Drawer>
 
       {/* Main content */}
-      <Box sx={{ flex: 1, ml: { md: `${DRAWER_WIDTH}px` } }}>
+      <Box sx={{ flex: 1, minWidth: 0, ml: { md: `${DRAWER_WIDTH}px` } }}>
         <AppBar
           position="sticky"
           elevation={0}

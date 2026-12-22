@@ -38,6 +38,19 @@ export class ProjectionsController {
     return this.householdProjections.monteCarlo(householdId, user.id, body ?? {});
   }
 
+  /**
+   * The changes that would improve a household's own plan most, best first. `accepted` holds
+   * the ids of moves already taken; the rest are measured on top of them (ADR 0011).
+   */
+  @Post('household/:householdId/next-moves')
+  findHouseholdNextMoves(
+    @CurrentUser() user: { id: string },
+    @Param('householdId') householdId: string,
+    @Body() body: { scenarioId?: string; accepted?: unknown } = {},
+  ) {
+    return this.householdProjections.nextMoves(householdId, user.id, body ?? {});
+  }
+
   /** The engine input the server would run for a household, without running it. */
   @Post('household/:householdId/input')
   async householdProjectionInput(
