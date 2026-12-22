@@ -334,6 +334,11 @@
           "minimum": 0,
           "maximum": 1
         },
+        "nonRegIncomeYield": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
         "glidePathSteps": {
           "type": "array",
           "items": {
@@ -556,6 +561,46 @@
             "memberId",
             "lastAge"
           ]
+        },
+        "properties": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "value": {
+                "type": "number",
+                "minimum": 0
+              },
+              "annualAppreciation": {
+                "type": "number",
+                "minimum": -1,
+                "maximum": 1
+              },
+              "sellAtAge": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 130
+              },
+              "netProceedsShare": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "costBasis": {
+                "type": "number",
+                "minimum": 0
+              },
+              "primaryResidence": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value"
+            ]
+          }
         }
       },
       "required": [
@@ -906,6 +951,11 @@
           "minimum": 0,
           "maximum": 1
         },
+        "nonRegIncomeYield": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
         "glidePathSteps": {
           "type": "array",
           "items": {
@@ -1128,6 +1178,46 @@
             "memberId",
             "lastAge"
           ]
+        },
+        "properties": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "value": {
+                "type": "number",
+                "minimum": 0
+              },
+              "annualAppreciation": {
+                "type": "number",
+                "minimum": -1,
+                "maximum": 1
+              },
+              "sellAtAge": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 130
+              },
+              "netProceedsShare": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "costBasis": {
+                "type": "number",
+                "minimum": 0
+              },
+              "primaryResidence": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value"
+            ]
+          }
         },
         "trials": {
           "type": "integer",
