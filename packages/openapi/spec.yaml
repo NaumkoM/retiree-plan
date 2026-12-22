@@ -310,6 +310,50 @@ paths:
         '400': { description: leaveBehind is not an amount of zero or more }
         '404': { description: Household or scenario not found for this user }
 
+  /projections/household/{householdId}/goals:
+    post:
+      summary: Which goals a household's own plan can pay for, in priority order
+      description: >
+        Adds each goal's cost to the plan, essential goals first and then the soonest, and
+        keeps it only when every year is still paid for. Every amount is in today's dollars.
+      operationId: fundHouseholdGoals
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: householdId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                scenarioId: { type: string }
+      responses:
+        '200':
+          description: The goals in the order they were paid for
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  scenario: { type: object, nullable: true, properties: { id: { type: string }, name: { type: string } } }
+                  planRunsShortAt: { type: number, nullable: true, description: The plan runs short here before any goal }
+                  leftAtEnd: { type: number }
+                  goals:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        name: { type: string }
+                        status: { type: string, enum: [paid-for, not-paid-for, needs-age] }
+                        targetAmount: { type: number }
+                        affordable: { type: number }
+                        possibleAge: { type: number, nullable: true }
+                        holdsIfReturnsAreLower: { type: boolean }
+                        leftAtEnd: { type: number, nullable: true }
+        '404': { description: Household or scenario not found for this user }
+
   /projections/household/{householdId}/input:
     post:
       summary: The engine input the server would run for a household

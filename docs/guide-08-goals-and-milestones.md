@@ -37,6 +37,10 @@ Goal {
 }
 ```
 
+### Paying for goals in priority order
+
+`fundGoals` (`packages/finance-engine/src/goals/goal-funding.ts`, ADR 0013) is what the Goals page uses. It adds each goal's cost to the household's own projection, essential goals first and then the soonest, and keeps it only when every year of the plan is still paid for. `POST /projections/household/:id/goals` runs it. The Monte Carlo evaluation below is not shown on any page.
+
 ### Goal evaluation
 
 Goals are evaluated by the `evaluateGoals` function, which runs them against the Monte Carlo trial results:

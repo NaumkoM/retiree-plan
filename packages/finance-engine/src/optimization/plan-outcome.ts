@@ -3,7 +3,7 @@
  * checked against. Shared by the tools that compare one plan with another.
  */
 import type { ProjectionYear } from '@retiree-plan/shared';
-import { firstShortfallYearIndex, resolveReturnRate, type CashFlowInput } from '../projection/cash-flow.js';
+import { firstShortfallYearIndex, resolveReturnRate, type CashFlowInput, type SpendingPhase } from '../projection/cash-flow.js';
 import { afterTaxEstateOf } from './withdrawal-optimizer.js';
 
 /** How much lower returns are, and how many years longer life is, in the harder versions. */
@@ -36,6 +36,11 @@ export interface PlanYear {
 
 /** Turns an amount at `age` into today's dollars. */
 export const realFactor = (input: CashFlowInput, age: number) => Math.pow(1 + input.inflationRate, input.currentAge - age);
+
+/** The share of full spending in effect at an age. */
+export function spendingFactorAt(phases: readonly SpendingPhase[] | undefined, age: number): number {
+  return [...(phases ?? [])].sort((a, b) => b.fromAge - a.fromAge).find((p) => p.fromAge <= age)?.factor ?? 1;
+}
 
 /** Sums a projection up in today's dollars. */
 export function outcomeOf(input: CashFlowInput, years: ProjectionYear[]): PlanOutcome {

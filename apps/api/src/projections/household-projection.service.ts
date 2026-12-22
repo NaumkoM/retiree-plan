@@ -3,6 +3,7 @@ import {
   buildHouseholdProjection,
   findMaxSpending,
   findNextMoves,
+  fundGoals,
   parseScenarioParameters,
   UnknownMoveError,
   type HouseholdProjection,
@@ -120,6 +121,14 @@ export class HouseholdProjectionService {
       excludedAccounts: built.excludedAccounts,
       ...findMaxSpending(built.input, { leaveBehind }),
     };
+  }
+
+  /** Which of the household's goals its plan can pay for, taken in priority order. */
+  async goals(householdId: string, userId: string, scenarioId?: string | null) {
+    // Building the plan first is what checks that the household is this user's.
+    const built = await this.build(householdId, userId, scenarioId);
+    const goals = await this.prisma.goal.findMany({ where: { householdId }, orderBy: { createdAt: 'asc' } });
+    return { scenario: built.scenario, excludedAccounts: built.excludedAccounts, ...fundGoals(built.input, goals) };
   }
 
   async monteCarlo(

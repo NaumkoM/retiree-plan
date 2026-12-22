@@ -19,7 +19,6 @@ import {
   CircularProgress,
   Alert,
   IconButton,
-  LinearProgress,
   Stack,
   ToggleButtonGroup,
   ToggleButton,
@@ -29,6 +28,7 @@ import DeleteIcon from '@mui/icons-material/Delete';
 import EditIcon from '@mui/icons-material/Edit';
 import TrackChangesIcon from '@mui/icons-material/TrackChanges';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import type { FundedGoal, GoalFundingResult } from '@retiree-plan/finance-engine';
 import { useApi } from '../hooks/useApi';
 
 interface Goal {
@@ -42,20 +42,20 @@ interface Goal {
   householdId: string;
 }
 
-interface GoalResult {
-  goal: { name: string; targetAmount: number; targetAge: number | null; priority: string; category: string };
-  successRate: number;
-  progressPercent: number;
-  shortfall: number;
-  funded: boolean;
-}
-
 const CATEGORY_OPTIONS = [
   { value: 'retirement', label: 'Retirement Income' },
   { value: 'legacy', label: 'Legacy / Estate' },
   { value: 'purchase', label: 'Major Purchase' },
   { value: 'lifestyle', label: 'Lifestyle' },
 ];
+
+/** What the target age means for each kind of goal. */
+const AGE_HELP: Record<string, string> = {
+  retirement: 'When this yearly amount starts. Leave blank to start at retirement.',
+  legacy: 'Not needed: this is what is left, after tax, at the end of the plan.',
+  purchase: 'When the money is needed.',
+  lifestyle: 'When the money is needed.',
+};
 
 const CATEGORY_COLORS: Record<string, string> = {
   retirement: '#2196f3',
@@ -68,10 +68,27 @@ function formatDollar(amount: number): string {
   return new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD', maximumFractionDigits: 0 }).format(amount);
 }
 
-function successColor(rate: number): string {
-  if (rate >= 0.9) return '#4caf50';
-  if (rate >= 0.75) return '#ff9800';
-  return '#f44336';
+/** Whether the plan can pay for a goal, and what would make it work when it can't. */
+function GoalFunding({ goal, scenarioShort }: { goal: FundedGoal; scenarioShort: boolean }) {
+  if (goal.status === 'needs-age') {
+    return <Alert severity="info" sx={{ mt: 1.5 }}>Add a target age to see whether your plan can pay for it.</Alert>;
+  }
+  if (goal.status === 'paid-for') {
+    return (
+      <Alert severity="success" sx={{ mt: 1.5 }}>
+        Your plan can pay for this{goal.holdsIfReturnsAreLower ? ', even if returns are 1 point lower' : ', but not if returns are 1 point lower'}.
+      </Alert>
+    );
+  }
+  const options = [
+    ...(goal.affordable >= 1_000 ? [`It could manage about ${formatDollar(Math.floor(goal.affordable / 100) * 100)}.`] : []),
+    ...(goal.possibleAge != null ? [`All of it works at age ${goal.possibleAge}.`] : []),
+  ];
+  return (
+    <Alert severity="warning" sx={{ mt: 1.5 }}>
+      {['Your plan can\'t pay for this in full.', ...(scenarioShort ? [] : options)].join(' ')}
+    </Alert>
+  );
 }
 
 export function GoalsPage() {
@@ -101,6 +118,21 @@ export function GoalsPage() {
     queryFn: () => apiFetch<Goal[]>(`/goals/household/${householdId}`),
     enabled: !!householdId,
   });
+
+  // Under the goals key, so any change to a goal asks again.
+  const { data: funding, error: fundingError } = useQuery({
+    queryKey: ['goals', householdId, 'funding'],
+    queryFn: () => apiFetch<GoalFundingResult & { scenario: { name: string } | null }>(
+      `/projections/household/${householdId}/goals`, { method: 'POST', body: '{}' },
+    ),
+    enabled: !!householdId && goals.length > 0,
+    retry: false,
+  });
+  const fundedById = new Map(funding?.goals.map((g) => [g.id, g]));
+  // In the order the plan pays for them, once that is known.
+  const orderedGoals = funding
+    ? [...goals].sort((a, b) => funding.goals.findIndex((g) => g.id === a.id) - funding.goals.findIndex((g) => g.id === b.id))
+    : goals;
 
   // CRUD mutations
   const createGoal = useMutation({
@@ -229,9 +261,26 @@ export function GoalsPage() {
             </Grid>
           </Grid>
 
+          {fundingError && (
+            <Alert severity="warning" sx={{ mb: 2 }}>Could not check your goals against the plan: {fundingError.message}</Alert>
+          )}
+          {funding && (
+            <Box sx={{ mb: 2 }}>
+              {funding.planRunsShortAt != null && (
+                <Alert severity="error" sx={{ mb: 1 }}>
+                  Your plan runs short at age {funding.planRunsShortAt} before any goal is added, so no goal can be paid for yet.
+                </Alert>
+              )}
+              <Typography variant="body2" color="text.secondary">
+                Checked against {funding.scenario ? `the ${funding.scenario.name} scenario` : 'your plan'}: essential goals first, then the soonest.
+                Each goal uses money the later ones no longer have. Amounts are in today's dollars.
+              </Typography>
+            </Box>
+          )}
+
           {/* Goal cards */}
           <Grid container spacing={2}>
-            {goals.map((goal) => (
+            {orderedGoals.map((goal) => (
               <Grid size={{ xs: 12, sm: 6, md: 4 }} key={goal.id}>
                 <Card sx={{ height: '100%', borderLeft: `4px solid ${CATEGORY_COLORS[goal.category] ?? '#999'}` }}>
                   <CardContent>
@@ -265,6 +314,9 @@ export function GoalsPage() {
                         Target age: {goal.targetAge}
                       </Typography>
                     )}
+                    {fundedById.has(goal.id) && (
+                      <GoalFunding goal={fundedById.get(goal.id)!} scenarioShort={funding?.planRunsShortAt != null} />
+                    )}
                   </CardContent>
                 </Card>
               </Grid>
@@ -294,7 +346,7 @@ export function GoalsPage() {
               onChange={(e) => setForm({ ...form, description: e.target.value })}
             />
             <TextField
-              label="Target Amount ($)"
+              label={form.category === 'retirement' ? 'Amount a year ($)' : 'Target Amount ($)'}
               type="number"
               fullWidth
               value={form.targetAmount || ''}
@@ -306,7 +358,7 @@ export function GoalsPage() {
               fullWidth
               value={form.targetAge}
               onChange={(e) => setForm({ ...form, targetAge: e.target.value === '' ? '' : Number(e.target.value) })}
-              helperText="Leave blank for ongoing goals"
+              helperText={AGE_HELP[form.category]}
             />
             <Box>
               <Typography variant="body2" sx={{ mb: 1, fontWeight: 600 }}>Priority</Typography>

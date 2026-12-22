@@ -64,6 +64,16 @@ export class ProjectionsController {
     return this.householdProjections.maxSpending(householdId, user.id, body ?? {});
   }
 
+  /** Which of a household's goals its own plan can pay for, in priority order (ADR 0013). */
+  @Post('household/:householdId/goals')
+  fundHouseholdGoals(
+    @CurrentUser() user: { id: string },
+    @Param('householdId') householdId: string,
+    @Body() body: { scenarioId?: string } = {},
+  ) {
+    return this.householdProjections.goals(householdId, user.id, body?.scenarioId);
+  }
+
   /** The engine input the server would run for a household, without running it. */
   @Post('household/:householdId/input')
   async householdProjectionInput(

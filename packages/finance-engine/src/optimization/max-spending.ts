@@ -6,7 +6,7 @@
  * lasts. Answers for level spending and for spending more early on.
  */
 import { runCashFlowProjection, type CashFlowInput, type SpendingPhase } from '../projection/cash-flow.js';
-import { outcomeOf, planYears, realFactor, withLongerLife, withLowerReturns, type PlanYear } from './plan-outcome.js';
+import { outcomeOf, planYears, realFactor, spendingFactorAt, withLongerLife, withLowerReturns, type PlanYear } from './plan-outcome.js';
 
 export type SpendingShape = 'level' | 'more-early';
 
@@ -52,15 +52,11 @@ export interface MaxSpendingResult {
   answers: SpendingAnswer[];
 }
 
-function phaseFactor(phases: readonly SpendingPhase[], age: number): number {
-  return [...phases].sort((a, b) => b.fromAge - a.fromAge).find((p) => p.fromAge <= age)?.factor ?? 1;
-}
-
 /** The plan with retirement spending following a shape, `scale` times its full amount. */
 function spendingAt(plan: CashFlowInput, from: number, shape: SpendingShape, scale: number): CashFlowInput {
   const steps = SHAPES[shape];
   // Someone already past a step is spending the lower amount now, so the rest is relative to it.
-  const start = phaseFactor(steps, from);
+  const start = spendingFactorAt(steps, from);
   return {
     ...plan,
     // The amount is the answer here, so nothing else may move it from year to year.
