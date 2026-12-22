@@ -278,6 +278,12 @@ export interface CashFlowInput {
   /** Annual TFSA contribution (pre-retirement), today's dollars; it grows with inflation. */
   tfsaContribution?: number;
   /**
+   * Amount invested in the non-registered account each year before retirement,
+   * today's dollars; it grows with inflation. It comes out of what is left after
+   * tax, spending and the other contributions, so it is never more than that.
+   */
+  nonRegContribution?: number;
+  /**
    * Age at which RRSP converts to RRIF with mandatory minimum withdrawals.
    * CRA requires conversion by end of the year the owner turns 71. Before 71
    * the minimum is 1 / (90 - age) of the balance at the start of the year.
@@ -333,7 +339,7 @@ export interface CashFlowInput {
    * into the non-registered investment account.
    * When false (default), surplus stays in the cash/savings bucket — the
    * conservative assumption that money not explicitly scheduled for investment
-   * is not invested.
+   * is not invested. `nonRegContribution` is invested either way.
    */
   investSurplus?: boolean;
   // ─── Per-account return rate overrides ───────────────────────────────────
@@ -1497,10 +1503,12 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
 
     // ── Reinvest surplus ──────────────────────────────────────────────────────
     // By default surplus accumulates in the cash/savings bucket (conservative).
-    // When `investSurplus: true` the surplus is directly invested in non-reg.
+    // When `investSurplus: true` the surplus is directly invested in non-reg;
+    // otherwise the planned non-registered contribution is, as far as it goes.
     const surplusAmount = Math.max(0, netCashFlow);
-    const surplusToNonReg = investSurplus ? surplusAmount : 0;
-    const surplusToCash   = investSurplus ? 0 : surplusAmount;
+    const nonRegContribution = isWorking ? Math.max(0, input.nonRegContribution ?? 0) * inflationFactor : 0;
+    const surplusToNonReg = investSurplus ? surplusAmount : Math.min(surplusAmount, nonRegContribution);
+    const surplusToCash   = surplusAmount - surplusToNonReg;
     if (surplusToNonReg > 0) {
       nonRegAcb += surplusToNonReg; // new money enters non-reg at cost basis
       nonReg    += surplusToNonReg;
