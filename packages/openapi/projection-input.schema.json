@@ -320,6 +320,10 @@
           "type": "number",
           "minimum": 0
         },
+        "nonRegContribution": {
+          "type": "number",
+          "minimum": 0
+        },
         "rrifConversionAge": {
           "type": "number",
           "minimum": 0,
@@ -853,6 +857,10 @@
           "minimum": 0
         },
         "tfsaContribution": {
+          "type": "number",
+          "minimum": 0
+        },
+        "nonRegContribution": {
           "type": "number",
           "minimum": 0
         },

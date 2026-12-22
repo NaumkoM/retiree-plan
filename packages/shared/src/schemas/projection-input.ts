@@ -97,6 +97,7 @@ const cashFlowInputObject = z.object({
   nonRegBalance: nonNegative,
   rrspContribution: nonNegative.optional(),
   tfsaContribution: nonNegative.optional(),
+  nonRegContribution: nonNegative.optional(),
   rrifConversionAge: age.optional(),
   nonRegTaxDragRate: share.optional(),
   glidePathSteps: z.array(z.object({ age, returnRate: rate })).optional(),
