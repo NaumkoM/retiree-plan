@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  prepareProjection,
   runCashFlowProjection,
   taxMembersWithPensionSplitting,
   type CashFlowInput,
@@ -178,5 +179,24 @@ describe('pension income splitting', () => {
     const split = rows.reduce((s, r) => s + r.memberBreakdown!.filter((m: any) => m.memberId === 'b')
       .reduce((t: number, m: any) => t + (m.pensionSplit ?? 0), 0), 0);
     expect(split).toBeGreaterThan(0);
+  });
+});
+
+describe('a prepared projection', () => {
+  it('gives every run what a fresh projection of the same returns gives', () => {
+    const plan = couple({
+      inflationRate: 0.02,
+      tfsaContribution: 10_000,
+      tfsaRoom: { unused: 5_000, people: 2 },
+      flexSpendingEnabled: true,
+      liabilities: [{ balance: 200_000, interestRate: 0.05, annualPayment: 20_000, interestDeductible: true }],
+      survivorCase: { memberId: 'a', lastAge: 80, lifeInsurance: 100_000 },
+    });
+    const returns = (start: number) => Array.from({ length: 31 }, (_, i) => 0.05 + 0.15 * Math.sin(start + i));
+    const run = prepareProjection(plan);
+    for (const yearlyReturnRates of [returns(0), returns(2), returns(0)]) {
+      expect(run(yearlyReturnRates)).toEqual(runCashFlowProjection({ ...plan, yearlyReturnRates }));
+    }
+    expect(run()).toEqual(runCashFlowProjection(plan));
   });
 });

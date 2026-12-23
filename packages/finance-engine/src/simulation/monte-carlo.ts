@@ -1,6 +1,6 @@
 import type { MonteCarloResult } from '@retiree-plan/shared';
 import { DEFAULT_MONTE_CARLO_TRIALS } from '@retiree-plan/shared';
-import { firstShortfallYearIndex, resolveReturnRate, runCashFlowProjection, type CashFlowInput } from '../projection/cash-flow.js';
+import { firstShortfallYearIndex, prepareProjection, resolveReturnRate, type CashFlowInput } from '../projection/cash-flow.js';
 
 export interface MonteCarloInput extends CashFlowInput {
   /** Number of simulation trials */
@@ -60,16 +60,12 @@ export function runMonteCarloSimulation(input: MonteCarloInput): MonteCarloResul
   );
 
   let successCount = 0;
+  const runPlan = prepareProjection(input);
 
   for (let t = 0; t < trials; t++) {
     // Generate a different random return for each year (correct MC)
     const yearlyReturnRates = meanByYear.map((mean) => Math.max(-1, normalRandom(rand, mean, stdDev)));
-    const trialInput: CashFlowInput = {
-      ...input,
-      yearlyReturnRates,
-    };
-
-    const projection = runCashFlowProjection(trialInput);
+    const projection = runPlan(yearlyReturnRates);
 
     for (let y = 0; y < projection.length; y++) {
       allTrialNetWorth[t][y] = projection[y].totalNetWorth;

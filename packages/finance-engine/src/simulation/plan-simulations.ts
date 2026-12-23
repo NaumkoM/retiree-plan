@@ -3,7 +3,7 @@
  * page: past markets, spending that adapts to markets, and other spending and stock levels.
  */
 import type { ProjectionYear } from '@retiree-plan/shared';
-import { firstShortfallYearIndex, resolveReturnRate, runCashFlowProjection, type CashFlowInput } from '../projection/cash-flow.js';
+import { firstShortfallYearIndex, prepareProjection, resolveReturnRate, runCashFlowProjection, type CashFlowInput } from '../projection/cash-flow.js';
 import { inTodaysDollars } from '../projection/todays-dollars.js';
 import { mulberry32, normalRandom, runMonteCarloSimulation } from './monte-carlo.js';
 
@@ -71,17 +71,15 @@ export function backtestPlan(
   const dataConstrained = retiredYears > lastYear - firstYear + 1;
   const lastStart = dataConstrained ? firstYear : lastYear - retiredYears + 1;
 
+  const runPlan = prepareProjection(plan);
   const windows = Array.from({ length: lastStart - firstYear + 1 }, (_, i): BacktestWindow => {
     const startYear = firstYear + i;
-    const projection = runCashFlowProjection({
-      ...plan,
-      yearlyReturnRates: Array.from({ length: plan.endAge - plan.currentAge + 1 }, (_, y) => {
-        const age = plan.currentAge + y;
-        return age < from
-          ? resolveReturnRate(age, plan.nominalReturnRate, plan.glidePathSteps)
-          : blended.get(startYear + age - from) ?? average;
-      }),
-    });
+    const projection = runPlan(Array.from({ length: plan.endAge - plan.currentAge + 1 }, (_, y) => {
+      const age = plan.currentAge + y;
+      return age < from
+        ? resolveReturnRate(age, plan.nominalReturnRate, plan.glidePathSteps)
+        : blended.get(startYear + age - from) ?? average;
+    }));
     const short = firstShortfallYearIndex(projection);
     const balanceByYear = inTodaysDollars(
       projection.map((y) => ({ year: y.year, age: y.age, balance: savingsOf(y) })), plan.inflationRate,
