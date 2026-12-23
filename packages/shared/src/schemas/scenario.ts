@@ -27,6 +27,12 @@ const recordChangeSchema = z.object({
   endAge: z.number().int().min(0).max(120).optional(),
 });
 
+/** When one member starts each benefit; an unset one follows the scenario's `cppStartAge` or `oasStartAge`. */
+const benefitStartsSchema = z.object({
+  cppStartAge: z.number().int().min(60).max(70).optional(),
+  oasStartAge: z.number().int().min(65).max(70).optional(),
+});
+
 export const scenarioParametersSchema = z.object({
   retirementAge: z.number().int().min(50).max(80).optional(),
   lifeExpectancy: z.number().int().min(70).max(110).optional(),
@@ -96,8 +102,27 @@ export const scenarioParametersSchema = z.object({
    * `retirementAge` is the primary member's.
    */
   memberRetirementAges: z.record(z.string(), z.number().int().min(50).max(80)).optional(),
+  /** Members who start CPP or OAS at an age of their own in this scenario, by member id (ADR 0018). */
+  memberBenefitStarts: z.record(z.string(), benefitStartsSchema).optional(),
   /** Incomes and expenses this scenario changes, by record id: a smaller pension for leaving early. */
   recordChanges: z.record(z.string(), recordChangeSchema).optional(),
+});
+
+/**
+ * What one run of a household's plan changes for itself (ADR 0018): scenario parameters laid over
+ * the stored scenario and never stored. Only what is named changes, so nothing here has a default,
+ * and a name this list does not have is refused rather than ignored.
+ */
+export const planChangesSchema = z.strictObject({
+  retirementAge: z.number().int().min(50).max(80).optional(),
+  memberRetirementAges: z.record(z.string(), z.number().int().min(50).max(80)).optional(),
+  lifeExpectancy: z.number().int().min(70).max(110).optional(),
+  expectedReturnRate: z.number().min(-0.1).max(0.3).optional(),
+  inflationRate: z.number().min(0).max(0.2).optional(),
+  cppStartAge: z.number().int().min(60).max(70).optional(),
+  oasStartAge: z.number().int().min(65).max(70).optional(),
+  memberBenefitStarts: z.record(z.string(), z.strictObject(benefitStartsSchema.shape)).optional(),
+  recordChanges: z.record(z.string(), z.strictObject(recordChangeSchema.shape)).optional(),
 });
 
 export const createScenarioSchema = z.object({
@@ -110,6 +135,7 @@ export const createScenarioSchema = z.object({
 export const updateScenarioSchema = createScenarioSchema.partial().omit({ householdId: true });
 
 export type ScenarioParameters = z.infer<typeof scenarioParametersSchema>;
+export type PlanChanges = z.infer<typeof planChangesSchema>;
 export type GlidePathStep = z.infer<typeof glidePathStepSchema>;
 export type SpendingPhase = z.infer<typeof spendingPhaseSchema>;
 export type ProvinceChange = z.infer<typeof provinceChangeSchema>;

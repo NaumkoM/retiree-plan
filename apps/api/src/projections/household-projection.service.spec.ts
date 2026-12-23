@@ -88,6 +88,48 @@ describe('HouseholdProjectionService', () => {
     }
   });
 
+  it('runs a scenario with changes of its own, the same as storing them, and stores nothing', async () => {
+    const records = {
+      ...household,
+      members: household.members.map((m) => ({
+        ...m,
+        incomeSources: m.incomeSources.map((source) => ({ ...source, id: `pay-${m.id}`, endAge: null })),
+      })),
+      scenarios: [{ id: 's1', name: 'Base', parameters: JSON.stringify({
+        retirementAge: 62, lifeExpectancy: 92, volatility: 0.1, memberRetirementAges: { m2: 61 },
+        recordChanges: { 'pay-m2': { annualAmount: 70_000 } },
+      }) }],
+    };
+    const changes = {
+      retirementAge: 55, expectedReturnRate: 0.05, recordChanges: { 'pay-m1': { annualAmount: 90_000 }, 'pay-m2': { endAge: 57 } },
+    };
+    const asked = await service(records).cashFlow('h1', 'u1', { scenarioId: 's1', changes });
+    expect(asked.changes).toEqual(changes);
+    const stored = { ...records, scenarios: [{ id: 's1', name: 'Base', parameters: JSON.stringify({
+      retirementAge: 55, lifeExpectancy: 92, volatility: 0.1, expectedReturnRate: 0.05, memberRetirementAges: { m2: 61 },
+      recordChanges: { 'pay-m1': { annualAmount: 90_000 }, 'pay-m2': { annualAmount: 70_000, endAge: 57 } },
+    }) }] };
+    const saved = await service(stored).cashFlow('h1', 'u1', { scenarioId: 's1' });
+    expect(saved.changes).toBeNull();
+    expect(asked.input).toEqual(saved.input);
+    expect(asked.years).toEqual(saved.years);
+    // Nothing the changes leave out is filled in: only the unchanged scenario's own gaps are defaults.
+    expect(asked.defaultsUsed.sort()).toEqual(['cppStartAge', 'inflationRate', 'oasStartAge']);
+
+    const trials = { scenarioId: 's1', trials: 100, seed: 7 };
+    expect(await service(records).monteCarlo('h1', 'u1', { ...trials, changes }))
+      .toEqual(await service(stored).monteCarlo('h1', 'u1', trials));
+  });
+
+  it('refuses changes it cannot read or that name nothing in the plan', async () => {
+    for (const changes of [
+      'early', { retirementAge: 20 }, { retirmentAge: 55 }, { recordChanges: { gone: { annualAmount: 1 } } },
+      { memberRetirementAges: { gone: 55 } },
+    ]) {
+      await expect(service().cashFlow('h1', 'u1', { changes })).rejects.toBeInstanceOf(BadRequestException);
+    }
+  });
+
   it('scores readiness on the stored plan, the same each time for one seed', async () => {
     const first = await service().readinessScore('h1', 'u1', { scenarioId: 's2', seed: 7 });
     expect(first.scenario?.id).toBe('s2');

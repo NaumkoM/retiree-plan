@@ -3,7 +3,7 @@
  * (members, income, accounts, debts, expenses) and a scenario into the engine's
  * CashFlowInput. Before it, each web page and outside callers built their own copy.
  */
-import { bucketAccounts, engineBucketOf, type ExcludedAccount } from '@retiree-plan/shared';
+import { bucketAccounts, engineBucketOf, type ExcludedAccount, type PlanChanges } from '@retiree-plan/shared';
 import type { CashFlowInput, PropertyEntry } from './cash-flow.js';
 
 /** Age in full years on a given day. */
@@ -68,6 +68,8 @@ export function buildMemberPayload(members: any[], primaryMemberId?: string, tod
       province: m.province,
       ...(m.dateOfBirth ? { currentAge: ageOn(m.dateOfBirth, today) } : {}),
       ...(m.id !== primaryMemberId && m.retirementAge != null ? { retirementAge: m.retirementAge } : {}),
+      ...(m.cppStartAge != null ? { cppStartAge: m.cppStartAge } : {}),
+      ...(m.oasStartAge != null ? { oasStartAge: m.oasStartAge } : {}),
       ...(m.cppExpectedBenefit != null && m.cppExpectedBenefit > 0 ? { cppMonthlyAt65: m.cppExpectedBenefit } : {}),
     })),
     memberIncomeSources: list.flatMap((m: any) =>
@@ -241,8 +243,8 @@ export interface ScenarioRecordChange {
 
 /**
  * The household as one scenario sees it: `memberRetirementAges` replaces the stored retirement
- * age of members other than the primary one (whose age is the scenario's `retirementAge`), and
- * `recordChanges` replaces an income's or expense's amount or ages, both keyed by record id.
+ * age of members other than the primary one (whose age is the scenario's `retirementAge`),
+ * `memberBenefitStarts` gives a member their own CPP and OAS start ages, and `recordChanges` replaces an income's or expense's amount or ages. All are keyed by id.
  * An id that no longer exists changes nothing. Returns copies; the stored plan is untouched.
  */
 export function applyScenarioChanges<M extends any, E extends ProjectionExpense>(
@@ -251,8 +253,9 @@ export function applyScenarioChanges<M extends any, E extends ProjectionExpense>
   params: Record<string, any> | null | undefined,
 ): { members: M[]; expenses: E[] | null | undefined } {
   const ages: Record<string, number> = params?.memberRetirementAges ?? {};
+  const starts: Record<string, { cppStartAge?: number; oasStartAge?: number }> = params?.memberBenefitStarts ?? {};
   const changes: Record<string, ScenarioRecordChange> = params?.recordChanges ?? {};
-  if (!Object.keys(ages).length && !Object.keys(changes).length) return { members, expenses };
+  if (![ages, starts, changes].some((given) => Object.keys(given).length)) return { members, expenses };
 
   const changed = <T extends { id?: string }>(record: T): T => {
     const change = record.id ? changes[record.id] : undefined;
@@ -268,9 +271,30 @@ export function applyScenarioChanges<M extends any, E extends ProjectionExpense>
     members: members.map((member: any) => ({
       ...member,
       ...(ages[member.id] != null ? { retirementAge: ages[member.id] } : {}),
+      ...(starts[member.id]?.cppStartAge != null ? { cppStartAge: starts[member.id].cppStartAge } : {}),
+      ...(starts[member.id]?.oasStartAge != null ? { oasStartAge: starts[member.id].oasStartAge } : {}),
       ...(member.incomeSources ? { incomeSources: member.incomeSources.map(changed) } : {}),
     })),
     expenses: expenses?.map(changed),
+  };
+}
+
+/**
+ * A scenario's parameters with one run's changes laid over them (ADR 0018). What is keyed by
+ * id is merged id by id, so changing one person or record keeps the scenario's others.
+ */
+export function withPlanChanges(params: Record<string, any>, changes: PlanChanges): Record<string, any> {
+  const byId = (name: 'recordChanges' | 'memberBenefitStarts') => {
+    const merged: Record<string, object> = { ...params[name] };
+    for (const [id, change] of Object.entries(changes[name] ?? {})) merged[id] = { ...merged[id], ...change };
+    return merged;
+  };
+  return {
+    ...params,
+    ...changes,
+    memberRetirementAges: { ...params.memberRetirementAges, ...changes.memberRetirementAges },
+    memberBenefitStarts: byId('memberBenefitStarts'),
+    recordChanges: byId('recordChanges'),
   };
 }
 

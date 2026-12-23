@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { runCashFlowProjection } from '../src/projection/cash-flow';
-import { applyScenarioChanges, buildProjectionPayload } from '../src/projection/household-input';
+import { applyScenarioChanges, buildProjectionPayload, withPlanChanges } from '../src/projection/household-input';
 
 const today = new Date('2026-06-15T12:00:00');
 const household = {
@@ -57,6 +57,37 @@ describe('changes one scenario makes', () => {
       household, { recordChanges: { i2: { annualAmount: 1_000 } } }, expenses, { today },
     )!;
     expect(input.currentAge).toBe(46);
+  });
+
+  it('starts one person\'s CPP and OAS at their own ages, at the higher deferred amounts', () => {
+    const plan = { lifeExpectancy: 90, inflationRate: 0, cppStartAge: 65, oasStartAge: 65 };
+    const rows = (params: Record<string, unknown>) =>
+      runCashFlowProjection(buildProjectionPayload(household, { ...plan, ...params }, expenses, { today })!);
+    const of = (row: any, id: string) => row.memberBreakdown.find((part: any) => part.memberId === id);
+    const deferred = rows({ memberBenefitStarts: { m1: { cppStartAge: 70, oasStartAge: 70 } } });
+    const plain = rows({});
+    const first = deferred.find((row) => of(row, 'm1').cppIncome > 0)!;
+    expect(first.age).toBe(70);
+    const same = plain.find((row) => row.age === 70)!;
+    // 0.7% a month for CPP and 0.6% for OAS, for the 60 months from 65 to 70.
+    expect(of(first, 'm1').cppIncome / of(same, 'm1').cppIncome).toBeCloseTo(1.42, 3);
+    const oas = (row: any) => of(row, 'm1').oasIncome + (of(row, 'm1').oasClawback ?? 0);
+    expect(oas(first) / oas(same)).toBeCloseTo(1.36, 3);
+    // Sam still starts at the scenario's ages.
+    expect(of(deferred.find((row) => row.age === 64)!, 'm2').cppIncome).toBeGreaterThan(0);
+  });
+
+  it('lays one run\'s changes over a scenario without losing its own', () => {
+    const merged = withPlanChanges(
+      { ...early, memberBenefitStarts: { m1: { cppStartAge: 70 } } },
+      { recordChanges: { i2: { startAge: 60 } }, memberBenefitStarts: { m1: { oasStartAge: 67 } }, memberRetirementAges: { m1: 60 } },
+    );
+    expect(merged).toEqual({
+      ...early,
+      memberRetirementAges: { m1: 60, m2: 55 },
+      memberBenefitStarts: { m1: { cppStartAge: 70, oasStartAge: 67 } },
+      recordChanges: { i2: { annualAmount: 30_000, startAge: 60 }, e2: { startAge: 55 } },
+    });
   });
 
   it('ignores an id that is gone, and hands back the stored records when nothing changes', () => {

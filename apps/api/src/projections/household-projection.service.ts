@@ -11,16 +11,21 @@ import {
   parseScenarioParameters,
   successWith,
   UnknownMoveError,
+  withPlanChanges,
   type HouseholdProjection,
 } from '@retiree-plan/finance-engine';
-import { survivorCaseSchema } from '@retiree-plan/shared';
+import { planChangesSchema, survivorCaseSchema, type PlanChanges } from '@retiree-plan/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { checkProjectionInput } from './projection-contract';
 import { ProjectionsService } from './projections.service';
 
-/** One question about the stored plan: which scenario, and optionally one adult dying early. */
+/**
+ * One question about the stored plan: which scenario, what this run alone changes in it, and
+ * optionally one adult dying early.
+ */
 export interface HouseholdQuestion {
   scenarioId?: string | null;
+  changes?: unknown;
   survivorCase?: unknown;
 }
 
@@ -54,7 +59,12 @@ export class HouseholdProjectionService {
     private projections: ProjectionsService,
   ) {}
 
-  async build(householdId: string, userId: string, scenarioId?: string | null): Promise<BuiltHouseholdProjection> {
+  async build(
+    householdId: string,
+    userId: string,
+    scenarioId?: string | null,
+    changes?: PlanChanges,
+  ): Promise<BuiltHouseholdProjection> {
     const household = await this.prisma.household.findFirst({
       where: { id: householdId, userId },
       include: {
@@ -74,12 +84,14 @@ export class HouseholdProjectionService {
     } else {
       scenario = household.scenarios[0] ?? null;
     }
-    const parameters = parseScenarioParameters(scenario?.parameters);
+    const stored = parseScenarioParameters(scenario?.parameters);
+    const parameters = changes ? withPlanChanges(stored, changes) : stored;
 
     const expenses = await this.prisma.expense.findMany({
       where: { householdId },
       orderBy: { category: 'asc' },
     });
+    if (changes) refuseUnknownRecords(changes, household.members, expenses);
 
     const built = buildHouseholdProjection(household, parameters, expenses);
     if (!built) throw new BadRequestException('Add at least one household member before running a projection.');
@@ -93,9 +105,10 @@ export class HouseholdProjectionService {
     };
   }
 
-  /** The stored plan with the question's early death, if it asks about one. Nothing is stored. */
+  /** The stored plan with the question's own changes and early death, if it has any. Nothing is stored. */
   private async ask(householdId: string, userId: string, question: HouseholdQuestion) {
-    const built = await this.build(householdId, userId, question.scenarioId);
+    const changes = question.changes == null ? undefined : checkProjectionInput(planChangesSchema, question.changes);
+    const built = { ...(await this.build(householdId, userId, question.scenarioId, changes)), changes: changes ?? null };
     if (question.survivorCase == null) return built;
     const survivorCase = checkProjectionInput(survivorCaseSchema, question.survivorCase);
     if (!built.input.members?.some((member) => member.id === survivorCase.memberId)) {
@@ -111,6 +124,7 @@ export class HouseholdProjectionService {
       excludedAccounts: built.excludedAccounts,
       primaryMemberId: built.primaryMemberId,
       defaultsUsed: built.defaultsUsed,
+      changes: built.changes,
       input: built.input,
       years: this.projections.runProjection(built.input),
     };
@@ -268,6 +282,22 @@ export class HouseholdProjectionService {
       ...result,
       percentilesByYear: inTodaysDollars(result.percentilesByYear, built.input.inflationRate),
     };
+  }
+}
+
+/** An id that is not in the plan would change nothing, so the answer would not be the one asked for. */
+function refuseUnknownRecords(
+  changes: PlanChanges,
+  members: { id: string; incomeSources: { id: string }[] }[],
+  expenses: { id: string }[],
+) {
+  const people = new Set(members.map((m) => m.id));
+  if (Object.keys({ ...changes.memberRetirementAges, ...changes.memberBenefitStarts }).some((id) => !people.has(id))) {
+    throw new BadRequestException('changes names someone who is not in this household.');
+  }
+  const records = new Set([...members.flatMap((m) => m.incomeSources), ...expenses].map((record) => record.id));
+  if (Object.keys(changes.recordChanges ?? {}).some((id) => !records.has(id))) {
+    throw new BadRequestException('changes names an income or expense that is not in this household.');
   }
 }
 

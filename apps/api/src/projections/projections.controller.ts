@@ -18,7 +18,8 @@ export class ProjectionsController {
    * Run a household's own plan: the server builds the engine input from the stored
    * household, its expenses and the scenario (first scenario when none is named).
    * Returns the input it ran, the yearly projection and any balances left out.
-   * `survivorCase` asks what happens if one adult dies early; nothing is stored.
+   * `survivorCase` asks what happens if one adult dies early, and `changes` runs the
+   * scenario with other parameters, such as an earlier retirement (ADR 0018); nothing is stored.
    */
   @Post('household/:householdId/cash-flow')
   runHouseholdProjection(
