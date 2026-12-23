@@ -1,4 +1,4 @@
-import { firstShortfallYearIndex, runCashFlowProjection, type CashFlowInput } from '../projection/cash-flow.js';
+import { firstShortfallYearIndex, prepareProjection, type CashFlowInput } from '../projection/cash-flow.js';
 import { mulberry32 } from './monte-carlo.js';
 
 export interface HistoricalBootstrapInput extends CashFlowInput {
@@ -66,6 +66,7 @@ export function runHistoricalBootstrapSimulation(
   const trialPaths: number[][] = [];
   const shortfallIndexes: number[] = [];
   let successCount = 0;
+  const runPlan = prepareProjection(input);
 
   for (let t = 0; t < trials; t++) {
     // Sample numYears returns with replacement from historical data
@@ -74,8 +75,7 @@ export function runHistoricalBootstrapSimulation(
       return hist[idx];
     });
 
-    const trialInput: CashFlowInput = { ...input, yearlyReturnRates };
-    const projection = runCashFlowProjection(trialInput);
+    const projection = runPlan(yearlyReturnRates);
 
     const path = projection.map((yr) => yr.totalNetWorth);
     trialPaths.push(path);

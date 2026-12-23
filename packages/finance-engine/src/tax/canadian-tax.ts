@@ -174,6 +174,50 @@ export function calculateProvincialTax(
   return province === 'ON' ? tax + ontarioSurtax(tax, year) : tax;
 }
 
+/** `credits` in the dollars of the published tables. */
+function inTableDollars(credits: TaxCreditInput | undefined, f: number): TaxCreditInput | undefined {
+  return credits && {
+    age: credits.age,
+    eligiblePensionIncome: (credits.eligiblePensionIncome ?? 0) / f,
+    payrollCreditAmount: (credits.payrollCreditAmount ?? 0) / f,
+    employmentAmount: (credits.employmentAmount ?? 0) / f,
+  };
+}
+
+const validIndexFactor = (indexFactor: number) => (Number.isFinite(indexFactor) && indexFactor > 0 ? indexFactor : 1);
+
+/** Federal tax on table dollars, after Quebec's abatement. */
+const federalTaxIn = (province: Province, income: number, credits: TaxCreditInput | undefined, year?: number) =>
+  calculateFederalTax(income, undefined, credits, year) * (province === 'QC' ? 1 - QUEBEC_ABATEMENT_RATE : 1);
+
+function unroundedTax(
+  taxableIncome: number, province: Province, f: number, tableCredits: TaxCreditInput | undefined, year?: number,
+) {
+  const income = taxableIncome / f;
+  const federalTax = federalTaxIn(province, income, tableCredits, year) * f;
+  const provincialIncomeTax = calculateProvincialTax(income, province, tableCredits, year) * f;
+  const provincialTax = provincialIncomeTax + (province === 'ON' ? ontarioHealthPremium(taxableIncome) : 0);
+  return { federalTax, provincialIncomeTax, provincialTax, totalTax: federalTax + provincialTax };
+}
+
+const toCents = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * The tax amounts of `calculateTotalTax`, without its rates. The marginal rate costs a second tax
+ * calculation, so use this where only the amounts are needed, as a simulation does.
+ */
+export function calculateTaxOwed(
+  taxableIncome: number,
+  province: Province,
+  indexFactor: number = 1,
+  credits?: TaxCreditInput,
+  year?: number,
+): Pick<TaxResult, 'federalTax' | 'provincialTax' | 'totalTax'> {
+  const f = validIndexFactor(indexFactor);
+  const tax = unroundedTax(taxableIncome, province, f, inTableDollars(credits, f), year);
+  return { federalTax: toCents(tax.federalTax), provincialTax: toCents(tax.provincialTax), totalTax: toCents(tax.totalTax) };
+}
+
 /**
  * Calculate combined federal + provincial tax and derived rates.
  *
@@ -203,34 +247,22 @@ export function calculateTotalTax(
   credits?: TaxCreditInput,
   year?: number,
 ): TaxResult {
-  const f = Number.isFinite(indexFactor) && indexFactor > 0 ? indexFactor : 1;
-  const income = taxableIncome / f;
-  const tableCredits: TaxCreditInput | undefined = credits && {
-    age: credits.age,
-    eligiblePensionIncome: (credits.eligiblePensionIncome ?? 0) / f,
-    payrollCreditAmount: (credits.payrollCreditAmount ?? 0) / f,
-    employmentAmount: (credits.employmentAmount ?? 0) / f,
-  };
-  const abatement = province === 'QC' ? 1 - QUEBEC_ABATEMENT_RATE : 1;
-  const federalAt = (x: number) => calculateFederalTax(x, undefined, tableCredits, year) * abatement;
-  const provincialAt = (x: number) => calculateProvincialTax(x, province, tableCredits, year);
-
-  const federalTax = federalAt(income) * f;
-  const provincialIncomeTax = provincialAt(income) * f;
-  const healthPremium = province === 'ON' ? ontarioHealthPremium(taxableIncome) : 0;
-  const provincialTax = provincialIncomeTax + healthPremium;
-  const totalTax = federalTax + provincialTax;
+  const f = validIndexFactor(indexFactor);
+  const tableCredits = inTableDollars(credits, f);
+  const { federalTax, provincialIncomeTax, provincialTax, totalTax } =
+    unroundedTax(taxableIncome, province, f, tableCredits, year);
   const effectiveRate = taxableIncome > 0 ? totalTax / taxableIncome : 0;
 
   // Find marginal rate (combined), in table dollars so it is the same rate.
-  const delta = 1;
+  const oneMore = taxableIncome / f + 1;
   const marginalRate =
-    federalAt(income + delta) + provincialAt(income + delta) - (federalTax + provincialIncomeTax) / f;
+    federalTaxIn(province, oneMore, tableCredits, year) + calculateProvincialTax(oneMore, province, tableCredits, year)
+    - (federalTax + provincialIncomeTax) / f;
 
   return {
-    federalTax: Math.round(federalTax * 100) / 100,
-    provincialTax: Math.round(provincialTax * 100) / 100,
-    totalTax: Math.round(totalTax * 100) / 100,
+    federalTax: toCents(federalTax),
+    provincialTax: toCents(provincialTax),
+    totalTax: toCents(totalTax),
     effectiveRate: Math.round(effectiveRate * 10000) / 10000,
     marginalRate: Math.round(marginalRate * 10000) / 10000,
   };
