@@ -86,15 +86,15 @@ test.describe('Simulations Page', () => {
       await expect(page.getByText(/guyton.klinger/i).first()).toBeVisible({ timeout: 8_000 });
     });
 
-    test('run Guyton-Klinger shows portfolio survived indicator', async ({ page }) => {
+    test('run Guyton-Klinger says whether savings lasted', async ({ page }) => {
       const scenarioSelect = page.getByRole('combobox').first();
       await scenarioSelect.click();
       await page.getByRole('option', { name: 'Base Case' }).click();
 
       await page.getByRole('button', { name: /run|simulate/i }).first().click();
 
-      // 'Portfolio Survived' label appears in results after the simulation completes
-      await expect(page.getByText('Portfolio Survived', { exact: true })).toBeVisible({ timeout: 30_000 });
+      // 'Savings lasted' label appears in results after the simulation completes
+      await expect(page.getByText('Savings lasted', { exact: true })).toBeVisible({ timeout: 30_000 });
     });
 
     test('Guyton-Klinger chart renders', async ({ page }) => {
@@ -102,7 +102,7 @@ test.describe('Simulations Page', () => {
       await scenarioSelect.click();
       await page.getByRole('option', { name: 'Base Case' }).click();
       await page.getByRole('button', { name: /run|simulate/i }).first().click();
-      await expect(page.getByText('Portfolio Survived', { exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText('Savings lasted', { exact: true })).toBeVisible({ timeout: 30_000 });
 
       await expect(page.locator('svg').first()).toBeVisible({ timeout: 10_000 });
     });

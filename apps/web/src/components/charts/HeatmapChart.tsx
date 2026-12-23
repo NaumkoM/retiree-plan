@@ -2,7 +2,7 @@ import { useRef, useEffect } from 'react';
 import * as d3 from 'd3';
 
 export interface HeatmapData {
-  xLabel: string;   // e.g. withdrawal rate "3.5%"
+  xLabel: string;   // e.g. spending "110%"
   yLabel: string;   // e.g. equity fraction "60%"
   value: number;    // success rate 0-100
 }
@@ -15,7 +15,7 @@ interface HeatmapChartProps {
   yValues: string[];
 }
 
-export function HeatmapChart({ data, xTitle = 'Withdrawal Rate', yTitle = 'Equity Fraction', xValues, yValues }: HeatmapChartProps) {
+export function HeatmapChart({ data, xTitle = 'Spending', yTitle = 'Equity Fraction', xValues, yValues }: HeatmapChartProps) {
   const svgRef = useRef<SVGSVGElement>(null);
 
   useEffect(() => {
@@ -56,17 +56,17 @@ export function HeatmapChart({ data, xTitle = 'Withdrawal Rate', yTitle = 'Equit
           .attr('y', (d) => (yScale(d.yLabel) ?? 0) + yScale.bandwidth() / 2)
           .attr('text-anchor', 'middle').attr('dominant-baseline', 'middle')
           .attr('font-size', Math.min(11, cellSize * 0.28))
-          .attr('fill', (d) => d.value > 50 ? '#333' : '#fff')
+          .attr('fill', (d) => d.value > 25 && d.value < 85 ? '#333' : '#fff')
           .text((d) => `${d.value.toFixed(0)}%`);
 
         svg.append('g').attr('transform', `translate(0,${height})`).call(d3.axisBottom(xScale));
         svg.append('g').call(d3.axisLeft(yScale));
 
         svg.append('text').attr('x', width / 2).attr('y', height + 48)
-          .attr('text-anchor', 'middle').attr('font-size', 12).text(xTitle);
+          .attr('text-anchor', 'middle').attr('font-size', 12).attr('fill', 'currentColor').text(xTitle);
         svg.append('text').attr('transform', 'rotate(-90)')
           .attr('x', -height / 2).attr('y', -60)
-          .attr('text-anchor', 'middle').attr('font-size', 12).text(yTitle);
+          .attr('text-anchor', 'middle').attr('font-size', 12).attr('fill', 'currentColor').text(yTitle);
 
         const legendH = 120;
         const legendAxis = d3.axisRight(d3.scaleLinear().domain([0, 100]).range([legendH, 0])).ticks(5).tickFormat((d) => `${d}%`);
@@ -79,7 +79,7 @@ export function HeatmapChart({ data, xTitle = 'Withdrawal Rate', yTitle = 'Equit
         const lg = svg.append('g').attr('transform', `translate(${width + 20},${(height - legendH) / 2})`);
         lg.append('rect').attr('width', 14).attr('height', legendH).attr('fill', `url(#${gradId})`).attr('rx', 2);
         lg.append('g').attr('transform', 'translate(14,0)').call(legendAxis);
-        lg.append('text').attr('x', 7).attr('y', -8).attr('text-anchor', 'middle').attr('font-size', 11).text('Success');
+        lg.append('text').attr('x', 7).attr('y', -8).attr('text-anchor', 'middle').attr('font-size', 11).attr('fill', 'currentColor').text('Success');
       });
     };
 

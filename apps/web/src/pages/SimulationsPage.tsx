@@ -21,27 +21,13 @@ import { GuytonKlingerChart } from '../components/charts/GuytonKlingerChart';
 import { HeatmapChart, type HeatmapData } from '../components/charts/HeatmapChart';
 import { HistoricalFanChart } from '../components/charts/HistoricalFanChart';
 import { OutcomeGauge } from '../components/charts/OutcomeGauge';
-import { bucketAccounts } from '@retiree-plan/shared';
-import { toLiabilityEntries } from '../utils/buildProjectionPayload';
+import { inTodaysDollars, type PlanBacktest, type PlanGuardrails } from '@retiree-plan/finance-engine';
 
 interface Scenario { id: string; name: string; parameters: string; }
-interface HouseholdMember { id: string; dateOfBirth: string; incomeSources?: { annualAmount: number }[]; }
-interface Household { id: string; members: HouseholdMember[]; }
-interface Account { id: string; type: string; balance: number; }
-
-/** Returns the member with the highest total income; falls back to the first member. */
-function primaryMember(members: HouseholdMember[]): HouseholdMember | undefined {
-  if (!members.length) return undefined;
-  return [...members].sort(
-    (a, b) =>
-      (b.incomeSources?.reduce((s, i) => s + i.annualAmount, 0) ?? 0) -
-      (a.incomeSources?.reduce((s, i) => s + i.annualAmount, 0) ?? 0),
-  )[0];
-}
+interface Household { id: string; }
 interface PercentileYear { age: number; p5: number; p25: number; p50: number; p75: number; p95: number; }
-interface MCResult { percentilesByYear: PercentileYear[]; successRate: number; median: number; }
-interface BacktestResult { successRate: number; numWindows: number; windows: any[]; worstCase: any; bestCase: any; dataConstrained?: boolean; }
-interface GKResult { years: any[]; portfolioSurvived: boolean; initialWithdrawal: number; finalPortfolio: number; totalWithdrawn: number; }
+interface MCResult { percentilesByYear: PercentileYear[]; successRate: number; inflationRate: number; }
+type BacktestResult = PlanBacktest & { equityFraction: number };
 
 interface OutcomeCategory { count: number; pct: number; }
 interface HistoricalScenariosResult {
@@ -147,52 +133,25 @@ function useCommonData() {
     queryFn: () => apiFetch(`/scenarios/household/${household!.id}`),
     enabled: !!household?.id,
   });
-  const { data: accounts } = useQuery<Account[]>({
-    queryKey: ['accounts', household?.id],
-    queryFn: () => apiFetch(`/accounts/household/${household!.id}`),
-    enabled: !!household?.id,
-  });
-  return { scenarios, household, accounts, apiFetch };
+  /** Asks about the household's own plan: the server builds everything from what is stored. */
+  const ask = <T,>(question: string, body: Record<string, unknown>) => {
+    if (!household) return Promise.reject(new Error('Add your household first.'));
+    return apiFetch<T>(`/projections/household/${household.id}/${question}`, { method: 'POST', body: JSON.stringify(body) });
+  };
+  return { scenarios, household, ask, apiFetch };
 }
 
 // ─── Monte Carlo Tab ──────────────────────────────────────────────────────────
 function MonteCarloTab() {
-  const { scenarios, household, accounts, apiFetch } = useCommonData();
+  const { scenarios, ask } = useCommonData();
   const [scenarioId, setScenarioId] = useState('');
   const [numSimulations, setNumSimulations] = useState(1000);
   const [result, setResult] = useState<MCResult | null>(null);
 
   const mutation = useMutation({
     mutationFn: async () => {
-      if (!scenarioId || !household) throw new Error('Select a scenario first');
-      const scenario = scenarios?.find((s) => s.id === scenarioId);
-      if (!scenario) throw new Error('Scenario not found');
-      const params = JSON.parse(scenario.parameters ?? '{}');
-      const member = primaryMember(household.members);
-      const currentAge = member
-        ? Math.floor((Date.now() - new Date(member.dateOfBirth).getTime()) / (365.25 * 24 * 3600 * 1000))
-        : 45;
-      const rrspBalance = bucketAccounts((accounts ?? [])).balances.rrsp;
-      const tfsaBalance = bucketAccounts((accounts ?? [])).balances.tfsa;
-      const nonRegBalance = bucketAccounts((accounts ?? [])).balances.nonReg;
-      return apiFetch<MCResult>('/projections/monte-carlo', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          currentAge,
-          retirementAge: params.retirementAge ?? 65,
-          lifeExpectancy: params.lifeExpectancy ?? 90,
-          annualExpensesInRetirement: params.annualExpensesInRetirement ?? 60000,
-          annualIncome: params.annualIncome ?? 100000,
-          province: params.province ?? 'ON',
-          rrspBalance, tfsaBalance, nonRegBalance,
-          expectedReturn: params.expectedReturn ?? 0.06,
-          inflationRate: params.inflationRate ?? 0.025,
-          volatility: params.volatility ?? 0.12,
-          numSimulations,
-          liabilities: toLiabilityEntries((household as any).liabilities),
-        }),
-      });
+      const answer = await ask<MCResult>('monte-carlo', { scenarioId, trials: numSimulations });
+      return { ...answer, percentilesByYear: inTodaysDollars(answer.percentilesByYear, answer.inflationRate) };
     },
     onSuccess: (data) => setResult(data),
   });
@@ -206,10 +165,8 @@ function MonteCarloTab() {
           title="Monte Carlo Simulation"
           what="Runs thousands of randomised annual-return sequences through your cash-flow model. Each trial uses a different random return path drawn from a normal distribution, revealing the full spectrum of possible retirement outcomes."
           inputs={[
-            'Retirement age & life expectancy (set in your scenario)',
-            'Annual expenses in retirement',
-            'Expected return & volatility (scenario parameters)',
-            'RRSP, TFSA, and non-registered account balances',
+            'Your saved plan: people, incomes, pensions, accounts, debts and expenses',
+            'The scenario you pick: retirement ages, returns, volatility and inflation',
             'Number of simulations (more = more precise, slower)',
           ]}
           interpretation="Success rate >= 90% = strong plan. 75-89% = acceptable with some risk. < 75% = consider adjusting spending or retirement age. The fan chart shows the p5-p95 wealth range at each age - a wide fan means high uncertainty."
@@ -253,7 +210,7 @@ function MonteCarloTab() {
                 </Box>
                 <Divider />
                 <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <Typography variant="body2" color="text.secondary">Median Final Net Worth</Typography>
+                  <Typography variant="body2" color="text.secondary">Median left at the end</Typography>
                   <Typography variant="body2" sx={{ fontWeight: 600 }}>
                     ${(result.percentilesByYear?.slice(-1)[0]?.p50 ?? 0).toLocaleString('en-CA', { maximumFractionDigits: 0 })}
                   </Typography>
@@ -280,7 +237,7 @@ function MonteCarloTab() {
             <MonteCarloChart data={result.percentilesByYear ?? []} successRate={result.successRate} />
             <Card sx={{ mt: 2, maxHeight: 320, overflow: 'hidden' }}>
               <CardContent sx={{ p: 0 }}>
-                <Typography variant="subtitle2" sx={{ p: 2, pb: 1 }}>Percentile Breakdown by Age</Typography>
+                <Typography variant="subtitle2" sx={{ p: 2, pb: 1 }}>Percentile Breakdown by Age, in today's dollars</Typography>
                 <TableContainer component={Paper} sx={{ maxHeight: 260 }}>
                   <Table size="small" stickyHeader>
                     <TableHead>
@@ -310,38 +267,12 @@ function MonteCarloTab() {
 
 // ─── Backtesting Tab ──────────────────────────────────────────────────────────
 function BacktestingTab() {
-  const { scenarios, household, accounts, apiFetch } = useCommonData();
+  const { scenarios, ask } = useCommonData();
   const [scenarioId, setScenarioId] = useState('');
   const [result, setResult] = useState<BacktestResult | null>(null);
 
   const mutation = useMutation({
-    mutationFn: async () => {
-      if (!scenarioId || !household) throw new Error('Select a scenario first');
-      const scenario = scenarios?.find((s) => s.id === scenarioId);
-      if (!scenario) throw new Error('Scenario not found');
-      const params = JSON.parse(scenario.parameters ?? '{}');
-      const member = primaryMember(household.members);
-      const currentAge = member
-        ? Math.floor((Date.now() - new Date(member.dateOfBirth).getTime()) / (365.25 * 24 * 3600 * 1000))
-        : 45;
-      const rrspBalance = bucketAccounts((accounts ?? [])).balances.rrsp;
-      const tfsaBalance = bucketAccounts((accounts ?? [])).balances.tfsa;
-      const nonRegBalance = bucketAccounts((accounts ?? [])).balances.nonReg;
-      return apiFetch<BacktestResult>('/projections/backtest', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          currentAge,
-          retirementAge: params.retirementAge ?? 65,
-          lifeExpectancy: params.lifeExpectancy ?? 90,
-          annualExpensesInRetirement: params.annualExpensesInRetirement ?? 60000,
-          annualIncome: params.annualIncome ?? 100000,
-          annualSavings: params.annualSavings ?? 20000,
-          rrspBalance, tfsaBalance, nonRegBalance,
-          equityFraction: params.equityFraction ?? 0.6,
-        }),
-      });
-    },
+    mutationFn: () => ask<BacktestResult>('backtest', { scenarioId }),
     onSuccess: (data) => setResult(data),
   });
 
@@ -352,16 +283,14 @@ function BacktestingTab() {
       <Grid size={{ xs: 12 }}>
         <InfoPanel
           title="Historical Backtesting"
-          what="Tests your retirement plan against every overlapping historical return window from 1970-2024 using real TSX Composite and FTSE Canada Bond data. Each window represents a complete retirement starting from a different year in history."
+          what="Retires your saved plan into every past market from 1970 to 2024, using real TSX Composite and FTSE Canada Bond returns. Each window is a complete retirement starting in a different year. Until you retire, returns are the plan's own."
           inputs={[
-            'Retirement age & life expectancy',
-            'Annual expenses in retirement',
-            'Current RRSP, TFSA, non-reg balances',
-            'Annual savings rate (pre-retirement accumulation)',
-            'Equity fraction (% in stocks vs bonds)',
+            'Your saved plan: people, incomes, pensions, accounts, debts and expenses',
+            'The scenario you pick: retirement ages and inflation',
+            'A mix of 60% stocks and 40% bonds',
           ]}
-          interpretation="Success rate = % of historical windows where your portfolio never depleted. Worst-case start year (often mid-1960s or 1999) reveals sequence-of-returns risk. Best-case shows upside. Unlike Monte Carlo, these are real market returns - not simulated."
-          relevance="Complements Monte Carlo by grounding results in actual history. A plan that survived 1966 (worst sequence ever recorded) or 2000-2002 is genuinely stress-tested."
+          interpretation="Success rate = % of historical windows where every year of the plan was paid for. The worst start year reveals sequence-of-returns risk. Best-case shows upside. Unlike Monte Carlo, these are real market returns - not simulated."
+          relevance="Complements Monte Carlo by grounding results in actual history. Inflation stays at the scenario's rate in every window, so the high inflation of the 1970s is not part of the test."
         />
       </Grid>
       <Grid size={{ xs: 12, md: 4 }}>
@@ -427,10 +356,10 @@ function BacktestingTab() {
         ) : (
           <Card>
             <CardContent>
-              <Typography variant="subtitle2" sx={{ mb: 1 }}>{result.windows.length} historical windows tested</Typography>
+              <Typography variant="subtitle2" sx={{ mb: 1 }}>{result.windows.length} historical windows tested. Savings from retirement on, in today's dollars, with {Math.round(result.equityFraction * 100)}% in stocks.</Typography>
               {result.dataConstrained && (
                 <Alert severity="info" sx={{ mb: 2 }}>
-                  Your scenario's horizon exceeds the 55-year historical dataset (1970–2024). Windows starting at 1970 use long-term average returns for years beyond 2024. Results are still meaningful but treat with extra caution.
+                  Retirement in this plan is longer than the record ({result.firstYear} to {result.lastYear}), so the years past it use average returns.
                 </Alert>
               )}
               <BacktestChart windows={result.windows} successRate={result.successRate} />
@@ -444,44 +373,12 @@ function BacktestingTab() {
 
 // ─── Guyton-Klinger Tab ───────────────────────────────────────────────────────
 function GuytonKlingerTab() {
-  const { scenarios, household, accounts, apiFetch } = useCommonData();
+  const { scenarios, ask } = useCommonData();
   const [scenarioId, setScenarioId] = useState('');
-  const [result, setResult] = useState<GKResult | null>(null);
+  const [result, setResult] = useState<PlanGuardrails | null>(null);
 
   const mutation = useMutation({
-    mutationFn: async () => {
-      if (!scenarioId || !household) throw new Error('Select a scenario first');
-      const scenario = scenarios?.find((s) => s.id === scenarioId);
-      if (!scenario) throw new Error('Scenario not found');
-      const params = JSON.parse(scenario.parameters ?? '{}');
-      const member = primaryMember(household.members);
-      const currentAge = member
-        ? Math.floor((Date.now() - new Date(member.dateOfBirth).getTime()) / (365.25 * 24 * 3600 * 1000))
-        : 45;
-      const rrspBalance = bucketAccounts((accounts ?? [])).balances.rrsp;
-      const tfsaBalance = bucketAccounts((accounts ?? [])).balances.tfsa;
-      const nonRegBalance = bucketAccounts((accounts ?? [])).balances.nonReg;
-      const retirementAge = params.retirementAge ?? 65;
-      const growthRate = params.expectedReturn ?? 0.06;
-      const yearsUntilRetirement = Math.max(0, retirementAge - currentAge);
-      const annualSavings = params.annualSavings ?? 20000;
-      const initialPortfolio = rrspBalance + tfsaBalance + nonRegBalance;
-      const projectedPortfolio = initialPortfolio * Math.pow(1 + growthRate, yearsUntilRetirement)
-        + (yearsUntilRetirement > 0 ? annualSavings * ((Math.pow(1 + growthRate, yearsUntilRetirement) - 1) / growthRate) : 0);
-      return apiFetch<GKResult>('/projections/guyton-klinger', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          initialPortfolio: projectedPortfolio,
-          initialWithdrawal: params.annualExpensesInRetirement ?? 60000,
-          expectedReturn: growthRate,
-          inflationRate: params.inflationRate ?? 0.025,
-          stdDevReturn: params.volatility ?? 0.12,
-          years: (params.lifeExpectancy ?? 90) - retirementAge,
-          retirementAge,
-        }),
-      });
-    },
+    mutationFn: () => ask<PlanGuardrails>('guardrails', { scenarioId }),
     onSuccess: (data) => setResult(data),
   });
 
@@ -492,15 +389,13 @@ function GuytonKlingerTab() {
       <Grid size={{ xs: 12 }}>
         <InfoPanel
           title="Guyton-Klinger Guardrails"
-          what="Models a flexible spending strategy where withdrawals adapt each year based on portfolio performance. If your withdrawal rate exceeds the upper guardrail (default 7%), spending is cut by 10%. If it drops below the lower guardrail (default 4%), you can spend 10% more - allowing you to enjoy good markets while preserving capital in bad ones."
+          what="Takes your plan's own yearly withdrawals through one made-up run of good and bad markets. In a year that would take more than 7% of your savings, the withdrawal is cut by 10%. In a year that takes less than 4%, once savings are a fifth above where retirement started, it rises by 10%."
           inputs={[
-            'Initial portfolio value (projected from current accounts to retirement)',
-            'Initial annual withdrawal (annual expenses in retirement)',
-            'Expected return and volatility',
-            'Inflation rate',
-            'Retirement duration (life expectancy minus retirement age)',
+            'Savings at retirement, from your saved plan',
+            'What the plan takes from savings each year, after pensions, CPP and OAS',
+            'The scenario you pick: returns, volatility and inflation',
           ]}
-          interpretation="Portfolio Survived means balance stayed positive through all years. Watch the cut/increase counts - frequent cuts signal the plan is stressed. Flat withdrawal periods after cuts confirm the guardrails are working. Compare final portfolio to initial to judge legacy value."
+          interpretation="Savings lasted means every withdrawal could be paid. Watch the cut/increase counts - frequent cuts signal the plan is stressed. Flat withdrawal periods after cuts confirm the guardrails are working. Compare final portfolio to initial to judge legacy value."
           relevance="Demonstrates why rigid 4% fixed-withdrawal rules can fail in volatile markets, and how dynamic spending rules give a plan much greater longevity."
         />
       </Grid>
@@ -531,20 +426,20 @@ function GuytonKlingerTab() {
               <Typography variant="h6" sx={{ mb: 2 }}>Outcome</Typography>
               <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
                 <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <Typography variant="body2" color="text.secondary">Portfolio Survived</Typography>
+                  <Typography variant="body2" color="text.secondary">Savings lasted</Typography>
                   <Chip label={result.portfolioSurvived ? 'Yes' : 'No'} color={result.portfolioSurvived ? 'success' : 'error'} size="small" />
                 </Box>
                 <Divider />
                 <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <Typography variant="body2" color="text.secondary">Initial Withdrawal</Typography>
+                  <Typography variant="body2" color="text.secondary">First year's withdrawal</Typography>
                   <Typography variant="body2" fontWeight={600}>{fmt(result.initialWithdrawal)}/yr</Typography>
                 </Box>
                 <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <Typography variant="body2" color="text.secondary">Final Portfolio</Typography>
+                  <Typography variant="body2" color="text.secondary">Left at the end</Typography>
                   <Typography variant="body2" fontWeight={600}>{fmt(result.finalPortfolio)}</Typography>
                 </Box>
                 <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <Typography variant="body2" color="text.secondary">Total Withdrawn</Typography>
+                  <Typography variant="body2" color="text.secondary">Total withdrawn</Typography>
                   <Typography variant="body2" fontWeight={600}>{fmt(result.totalWithdrawn)}</Typography>
                 </Box>
                 <Divider />
@@ -573,7 +468,7 @@ function GuytonKlingerTab() {
           <>
             <Card>
               <CardContent>
-                <Typography variant="subtitle2" sx={{ mb: 1 }}>Portfolio Balance &amp; Adaptive Withdrawals</Typography>
+                <Typography variant="subtitle2" sx={{ mb: 1 }}>Savings and withdrawals, in today's dollars</Typography>
                 <GuytonKlingerChart years={result.years} initialWithdrawal={result.initialWithdrawal} />
               </CardContent>
             </Card>
@@ -614,74 +509,40 @@ function GuytonKlingerTab() {
 }
 
 // ─── Heatmap Tab ──────────────────────────────────────────────────────────────
+const SPENDING_SHARES = [0.8, 0.9, 1, 1.1, 1.2, 1.3];
+const EQUITY_FRACTIONS = [0.3, 0.4, 0.5, 0.6, 0.7, 0.8];
+const percent = (n: number) => `${Math.round(n * 100)}%`;
+const SPENDING_LABELS = SPENDING_SHARES.map(percent);
+const EQUITY_LABELS = EQUITY_FRACTIONS.map(percent);
+
 function HeatmapTab() {
-  const { scenarios, household, accounts, apiFetch } = useCommonData();
+  const { scenarios, ask } = useCommonData();
   const [scenarioId, setScenarioId] = useState('');
   const [heatmapData, setHeatmapData] = useState<HeatmapData[] | null>(null);
-  const [running, setRunning] = useState(false);
+  const [done, setDone] = useState<number | null>(null);
   const [err, setErr] = useState('');
-
-  const X_VALUES = ['2.5%', '3.0%', '3.5%', '4.0%', '4.5%', '5.0%'];
-  const Y_VALUES = ['30%', '40%', '50%', '60%', '70%', '80%'];
+  const running = done != null;
+  const cells = SPENDING_SHARES.length * EQUITY_FRACTIONS.length;
 
   async function runHeatmap() {
-    if (!scenarioId || !household) { setErr('Select a scenario first'); return; }
-    const scenario = scenarios?.find((s) => s.id === scenarioId);
-    if (!scenario) return;
-    const params = JSON.parse(scenario.parameters ?? '{}');
-    const member = primaryMember(household.members);
-    const currentAge = member
-      ? Math.floor((Date.now() - new Date(member.dateOfBirth).getTime()) / (365.25 * 24 * 3600 * 1000))
-      : 45;
-    const rrsp = bucketAccounts((accounts ?? [])).balances.rrsp;
-    const tfsa = bucketAccounts((accounts ?? [])).balances.tfsa;
-    const nonReg = bucketAccounts((accounts ?? [])).balances.nonReg;
-    const totalPortfolio = rrsp + tfsa + nonReg || 500_000;
-    const retirementYears = (params.lifeExpectancy ?? 90) - (params.retirementAge ?? 65);
-
-    setRunning(true);
     setErr('');
+    setHeatmapData(null);
+    setDone(0);
     try {
       const results: HeatmapData[] = [];
-      const xRates = [0.025, 0.03, 0.035, 0.04, 0.045, 0.05];
-      const yEquities = [0.30, 0.40, 0.50, 0.60, 0.70, 0.80];
-
-      for (const eq of yEquities) {
-        for (let xi = 0; xi < xRates.length; xi++) {
-          const wr = xRates[xi];
-          const annualWithdrawal = totalPortfolio * wr;
-          const payload = {
-            currentAge: params.retirementAge ?? 65,
-            endAge: params.lifeExpectancy ?? 90,
-            province: 'ON',
-            employmentIncome: 0,
-            retirementAge: params.retirementAge ?? 65,
-            annualExpenses: annualWithdrawal,
-            inflationRate: params.inflationRate ?? 0.02,
-            nominalReturnRate: eq * 0.07 + (1 - eq) * 0.03,
-            rrspBalance: rrsp, tfsaBalance: tfsa, nonRegBalance: nonReg,
-            volatility: eq * 0.16 + (1 - eq) * 0.05,
-            stdDevReturn: eq * 0.16 + (1 - eq) * 0.05,
-            numSimulations: 500,
-            trials: 500,
-            retirementYears,
-            initialPortfolio: totalPortfolio,
-            annualWithdrawal,
-            equityFraction: eq,
-            seed: 42,
-          };
-          const res = await apiFetch('/projections/monte-carlo', {
-            method: 'POST',
-            body: JSON.stringify(payload),
-          }) as { successRate: number };
-          results.push({ xLabel: X_VALUES[xi], yLabel: `${(eq * 100).toFixed(0)}%`, value: res.successRate });
+      // One cell at a time, so the server stays free for other pages in between.
+      for (const equityFraction of EQUITY_FRACTIONS) {
+        for (const spendingShare of SPENDING_SHARES) {
+          const { successRate } = await ask<{ successRate: number }>('success-with', { scenarioId, equityFraction, spendingShare });
+          results.push({ xLabel: percent(spendingShare), yLabel: percent(equityFraction), value: successRate });
+          setDone(results.length);
         }
       }
       setHeatmapData(results);
     } catch (e: any) {
       setErr(e.message ?? 'Failed to run heatmap');
     } finally {
-      setRunning(false);
+      setDone(null);
     }
   }
 
@@ -690,15 +551,14 @@ function HeatmapTab() {
       <Grid size={{ xs: 12 }}>
         <InfoPanel
           title="Success Rate Heatmap"
-          what="Runs 36 Monte Carlo simulations across a grid of 6 withdrawal rates (2.5%-5.0%) x 6 equity fractions (30%-80%). Each cell shows the probability your portfolio survives the full retirement period. Reveals how sensitive your plan is to both spending rate and asset allocation simultaneously."
+          what="Runs your saved plan 36 times over, with retirement spending from 80% to 130% of what you plan and 30% to 80% of your investments in stocks. Each cell is how often every year was paid for in 200 simulated markets."
           inputs={[
-            'Scenario retirement age & life expectancy (determines retirement duration)',
-            'Current account balances (RRSP + TFSA + non-reg = total portfolio)',
-            'Inflation rate from scenario',
-            'No other inputs needed - withdrawal rate and equity mix are swept automatically',
+            'Your saved plan and the scenario you pick',
+            'Stocks return 7% a year on average, give or take 16%',
+            'Bonds return 3% a year on average, give or take 5%',
           ]}
-          interpretation="Green cells = high success (>90%). Red = dangerous. Look for the boundary between green and yellow - that is your safe withdrawal rate range for a given allocation. If the entire grid is green, your portfolio is likely large relative to spending. If mostly red, consider delaying retirement or reducing expenses."
-          relevance="Uniquely powerful for understanding trade-offs: you can see at a glance whether shifting from 60% to 70% equities meaningfully improves your success rate, or whether withdrawing 3.5% vs 4.0% is the more impactful lever."
+          interpretation="Green cells = every year paid for in more than 90% of markets. The 100% column is the spending in your plan. Read across to see how much room there is to spend more, and up to see what more stocks would do."
+          relevance="Rates set on single accounts are left out here, because every account is given the same mix. Compare cells with each other, not with the Monte Carlo tab."
         />
       </Grid>
       <Grid size={{ xs: 12, md: 4 }}>
@@ -714,8 +574,7 @@ function HeatmapTab() {
               </Select>
             </FormControl>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-              This will run 36 Monte Carlo simulations across a grid of 6 withdrawal rates × 6 equity fractions.
-              Each cell shows the probability your portfolio survives the full retirement period.
+              Tries your plan with six levels of retirement spending and six shares of stocks. It can take a minute or two.
             </Typography>
             {err && <Alert severity="error" sx={{ mb: 2 }}>{err}</Alert>}
             <Button
@@ -724,7 +583,7 @@ function HeatmapTab() {
               disabled={!scenarioId || running}
               onClick={runHeatmap}
             >
-              {running ? 'Running 36 simulations…' : 'Generate Heatmap'}
+              {running ? `Running ${done} of ${cells}…` : 'Generate Heatmap'}
             </Button>
           </CardContent>
         </Card>
@@ -735,14 +594,14 @@ function HeatmapTab() {
             <CardContent>
               <Typography variant="h6" sx={{ mb: 1 }}>Success Rate Heatmap</Typography>
               <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                Green = high success, Red = portfolio likely depleted
+                How often every year of the plan is paid for
               </Typography>
               <HeatmapChart
                 data={heatmapData}
-                xValues={X_VALUES}
-                yValues={Y_VALUES}
-                xTitle="Withdrawal Rate"
-                yTitle="Equity Fraction"
+                xValues={SPENDING_LABELS}
+                yValues={EQUITY_LABELS}
+                xTitle="Retirement spending, as a share of your plan"
+                yTitle="Share in stocks"
               />
             </CardContent>
           </Card>
@@ -824,7 +683,7 @@ function generateId(): string {
 }
 
 function HistoricalScenariosTab() {
-  const { scenarios, household, accounts, apiFetch } = useCommonData();
+  const { scenarios, ask, apiFetch } = useCommonData();
   const [runs, setRuns] = useState<RunConfig[]>([mkRun(0)]);
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const [tickerInput, setTickerInput] = useState('');
@@ -885,42 +744,17 @@ function HistoricalScenariosTab() {
 
   async function runScenario(runId: string) {
     const run = runs.find(r => r.id === runId);
-    if (!run || !run.scenarioId || !household) return;
-    const scenario = scenarios?.find(s => s.id === run.scenarioId);
-    if (!scenario) return;
+    if (!run || !run.scenarioId) return;
 
     updateRun(runId, { isPending: true, error: '', result: null });
     try {
-      const params = JSON.parse(scenario.parameters ?? '{}');
-      const member = primaryMember(household.members);
-      const currentAge = member
-        ? Math.floor((Date.now() - new Date(member.dateOfBirth).getTime()) / (365.25 * 24 * 3600 * 1000))
-        : 45;
-      const rrspBalance = bucketAccounts((accounts ?? [])).balances.rrsp;
-      const tfsaBalance = bucketAccounts((accounts ?? [])).balances.tfsa;
-      const nonRegBalance = bucketAccounts((accounts ?? [])).balances.nonReg;
-      const data = await apiFetch<RunResult>('/projections/historical-scenarios', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          currentAge,
-          retirementAge: params.retirementAge ?? 65,
-          endAge: params.lifeExpectancy ?? 90,
-          annualExpensesInRetirement: params.annualExpensesInRetirement ?? 60000,
-          annualIncome: params.annualIncome ?? 100000,
-          province: params.province ?? 'ON',
-          rrspBalance, tfsaBalance, nonRegBalance,
-          inflationRate: params.inflationRate ?? 0.025,
-          nominalReturnRate: params.expectedReturn ?? 0.06,
-          cppStartAge: params.cppStartAge ?? 65,
-          oasStartAge: params.oasStartAge ?? 65,
-          liabilities: toLiabilityEntries((household as any).liabilities),
-          trials: run.trials,
-          equityFraction: run.equityFraction,
-          equityAsset: run.equityAsset,
-          bondAsset: run.bondAsset,
-          label: run.label,
-        }),
+      const data = await ask<RunResult>('historical-scenarios', {
+        scenarioId: run.scenarioId,
+        trials: run.trials,
+        equityFraction: run.equityFraction,
+        equityAsset: run.equityAsset,
+        bondAsset: run.bondAsset,
+        label: run.label,
       });
       updateRun(runId, { result: data, isPending: false });
     } catch (e: any) {
@@ -953,7 +787,7 @@ function HistoricalScenariosTab() {
           title="Historical Scenarios (Bootstrap Simulation)"
           what="Samples random annual returns from the actual historical record — including real crises, inflation shocks, and bull markets. Add up to 4 comparison runs with different asset mixes or ETF proxies, then overlay them in a single fan chart for direct perspective comparison."
           inputs={[
-            'Scenario (retirement age, expenses, balances)',
+            'Your saved plan and the scenario you pick',
             'Equity asset: TSX (seeded) or any Yahoo Finance ticker (e.g. XIC.TO, SPY)',
             'Bond asset: CA_BOND (seeded), BOC_10Y_BOND, BOC_OVERNIGHT, or a fetched ticker',
             'Equity fraction (% stocks vs bonds)',

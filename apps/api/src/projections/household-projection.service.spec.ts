@@ -31,13 +31,17 @@ const goals = [
   { id: 'g2', name: 'Roof', targetAmount: 15_000, targetAge: 60, priority: 'essential', category: 'purchase' },
 ];
 
+const past = Array.from({ length: 55 }, (_, i) => ({ year: 1970 + i, returnRate: 0.05 + 0.1 * Math.sin(i) }));
+
 function service(found: any = household) {
   const prisma = {
     household: { findFirst: vi.fn(async ({ where }: any) => (where.userId === 'u1' ? found : null)) },
     expense: { findMany: vi.fn(async () => expenses) },
     goal: { findMany: vi.fn(async () => goals) },
+    historicalReturn: { findMany: vi.fn(async () => ['TSX', 'CA_BOND'].flatMap((asset) => past.map((r) => ({ asset, ...r })))) },
   } as any;
-  return new HouseholdProjectionService(prisma, new ProjectionsService(prisma, {} as any));
+  const market = { getStoredReturns: vi.fn(async () => past) } as any;
+  return new HouseholdProjectionService(prisma, new ProjectionsService(prisma, market));
 }
 
 describe('HouseholdProjectionService', () => {
@@ -133,6 +137,36 @@ describe('HouseholdProjectionService', () => {
     const result = await service().goals('h1', 'u1', 's1');
     expect(result.goals.map((g) => g.id)).toEqual(['g2', 'g1']);
     await expect(service().goals('h1', 'someone-else')).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('compares retirement ages on the stored plan, and agrees with the plan at its own age', async () => {
+    const result = await service().retirementAges('h1', 'u1', { scenarioId: 's1', minAge: 60, maxAge: 64 });
+    expect(result).toMatchObject({ primaryMemberId: 'm1', plannedAge: 62 });
+    expect(result.ages.map((a) => a.retirementAge)).toEqual([60, 61, 62, 63, 64]);
+    const plan = await service().cashFlow('h1', 'u1', { scenarioId: 's1' });
+    const last = plan.years.at(-1)!;
+    const real = last.totalNetWorth / 1.02 ** (last.age - plan.years[0].age);
+    expect(result.ages[2].finalNetWorth).toBeCloseTo(real, 0);
+    expect(result.ages[2].firstShortfallAge).toBe(plan.years.find((y) => y.netCashFlow < -1)?.age ?? null);
+    for (const wrong of [{ minAge: '60' }, { maxAge: 200 }, { minAge: 65, maxAge: 60 }, { endAge: 20 }]) {
+      await expect(service().retirementAges('h1', 'u1', wrong)).rejects.toBeInstanceOf(BadRequestException);
+    }
+  });
+
+  it('runs every simulation on the stored plan of the household\'s own user', async () => {
+    const backtest = await service().backtest('h1', 'u1', 's1');
+    expect(backtest.windows[0].balanceByYear[0].age).toBe(62);
+    const guardrails = await service().guardrails('h1', 'u1', 's1');
+    expect(guardrails.years[0].age).toBe(62);
+    const history = await service().historicalScenarios('h1', 'u1', { scenarioId: 's1', trials: 100 });
+    expect(history).toMatchObject({ trials: 100, scenario: { id: 's1' } });
+    expect((await service().successWith('h1', 'u1', { spendingShare: 0.5 })).successRate)
+      .toBeGreaterThanOrEqual((await service().successWith('h1', 'u1', { spendingShare: 1.5 })).successRate);
+    await expect(service().successWith('h1', 'u1', { equityFraction: 2 })).rejects.toBeInstanceOf(BadRequestException);
+    for (const run of [service().backtest('h1', 'other'), service().guardrails('h1', 'other'),
+      service().successWith('h1', 'other'), service().historicalScenarios('h1', 'other'), service().retirementAges('h1', 'other')]) {
+      await expect(run).rejects.toBeInstanceOf(NotFoundException);
+    }
   });
 
   it('refuses another user\'s household and an unknown scenario', async () => {

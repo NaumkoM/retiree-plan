@@ -1,6 +1,6 @@
 import { bench, describe } from 'vitest';
 import { runMonteCarloSimulation } from '../simulation/monte-carlo.js';
-import { runBacktest } from '../simulation/backtesting.js';
+import { backtestPlan } from '../simulation/plan-simulations.js';
 
 const BASE_INPUT = {
   currentAge: 60,
@@ -34,18 +34,6 @@ const HISTORICAL_RETURNS = Array.from({ length: 50 }, (_, i) => [
   { asset: 'CA_BOND', year: 1974 + i, returnRate: 0.02 + Math.cos(i) * 0.04 },
 ]).flat();
 
-const BACKTEST_INPUT = {
-  currentAge: 60,
-  retirementAge: 60,
-  lifeExpectancy: 90,
-  annualExpensesInRetirement: 48_000,
-  rrspBalance: 600_000,
-  tfsaBalance: 100_000,
-  nonRegBalance: 200_000,
-  equityFraction: 0.6,
-  historicalReturns: HISTORICAL_RETURNS,
-};
-
 describe('Monte Carlo performance', () => {
   bench('1 000 trials', () => {
     runMonteCarloSimulation(MC_INPUT);
@@ -58,6 +46,6 @@ describe('Monte Carlo performance', () => {
 
 describe('Historical Backtesting performance', () => {
   bench('50-year dataset', () => {
-    runBacktest(BACKTEST_INPUT);
+    backtestPlan(BASE_INPUT, { historicalReturns: HISTORICAL_RETURNS });
   });
 });

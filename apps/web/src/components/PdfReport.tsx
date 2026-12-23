@@ -1076,13 +1076,13 @@ export function PdfDocument({ plan }: { plan: RetirementPlanData }) {
             {depleted != null ? (
               <View style={styles.depletionBadge}>
                 <Text style={styles.depletionText}>
-                  ⚠  Portfolio depletes at age {depleted}
+                  ⚠  Savings run short at age {depleted}
                 </Text>
               </View>
             ) : rows.length > 0 ? (
               <View style={styles.depletionBadgeOk}>
                 <Text style={styles.depletionTextOk}>
-                  ✓  Portfolio intact through life expectancy
+                  ✓  Every year of the plan is paid for
                   {nwAtRet != null ? `   ·   Net worth at retirement: ${fmt(nwAtRet)}` : ''}
                 </Text>
               </View>
@@ -1104,7 +1104,7 @@ export function PdfDocument({ plan }: { plan: RetirementPlanData }) {
             {/* Projection charts + table (sampled every 5 years) */}
             {rows.length > 0 && (
               <View style={styles.section}>
-                <Text style={styles.sectionTitle}>Net Worth Trajectory</Text>
+                <Text style={styles.sectionTitle}>Net Worth Trajectory (today's dollars)</Text>
                 <View style={{ marginBottom: 4 }}>
                   <NetWorthChart rows={rows} retirementAge={p.retirementAge} />
                   <View style={{ flexDirection: 'row', marginTop: 4, marginLeft: 52 }}>
@@ -1134,7 +1134,7 @@ export function PdfDocument({ plan }: { plan: RetirementPlanData }) {
 
             {rows.length > 0 && (
               <View style={styles.section}>
-                <Text style={styles.sectionTitle}>Year-by-Year Detail (every 5 years)</Text>
+                <Text style={styles.sectionTitle}>Year-by-Year Detail (every 5 years, today's dollars)</Text>
                 <View style={styles.table}>
                   <View style={[styles.tableRow, styles.tableHeader]}>
                     <Text style={[styles.tableHeaderCell, { width: ColW.scenarioProj[0] }]}>Age</Text>
@@ -1262,7 +1262,7 @@ export function PdfDocument({ plan }: { plan: RetirementPlanData }) {
                 {sc.successRate != null && (
                   <View style={{ backgroundColor: '#E8F5E9', borderRadius: 4, padding: 8, marginTop: 10 }}>
                     <Text style={{ fontSize: 10, fontFamily: 'Helvetica-Bold', color: '#2E7D32' }}>
-                      Success rate: {(sc.successRate).toFixed(1)}% of simulations maintained a positive portfolio through life expectancy.
+                      Success rate: {(sc.successRate).toFixed(1)}% of simulations paid for every year of the plan. Amounts are in today's dollars.
                     </Text>
                   </View>
                 )}
@@ -1312,7 +1312,7 @@ export function PdfDocument({ plan }: { plan: RetirementPlanData }) {
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Methodology</Text>
             <Text style={{ fontSize: 9, color: MED_TEXT, lineHeight: 1.6 }}>
-              Projections use a deterministic cash-flow model with year-by-year tax calculations based on current federal and provincial tax brackets. Monte Carlo simulations use log-normal return distributions with 1,000 randomised trials. CPP and OAS benefits are calculated using current CRA formulas with actuarial adjustments for early or deferred claiming. All dollar amounts are in Canadian dollars (CAD). This report is for planning purposes only and does not constitute financial advice.
+              Projections use a deterministic cash-flow model with year-by-year tax calculations based on current federal and provincial tax brackets. Monte Carlo simulations use normal return distributions with 1,000 randomised trials. CPP and OAS benefits are calculated using current CRA formulas with actuarial adjustments for early or deferred claiming. Projections are in today's Canadian dollars, with inflation taken out. This report is for planning purposes only and does not constitute financial advice.
             </Text>
           </View>
 

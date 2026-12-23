@@ -1,10 +1,15 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import {
+  backtestPlan,
   buildHouseholdProjection,
+  compareRetirementAges,
   findMaxSpending,
   findNextMoves,
   fundGoals,
+  guardrailsOnPlan,
+  inTodaysDollars,
   parseScenarioParameters,
+  successWith,
   UnknownMoveError,
   type HouseholdProjection,
 } from '@retiree-plan/finance-engine';
@@ -17,6 +22,16 @@ import { ProjectionsService } from './projections.service';
 export interface HouseholdQuestion {
   scenarioId?: string | null;
   survivorCase?: unknown;
+}
+
+/** A run through market history: what the savings are taken to hold, and how many trials. */
+export interface HistoricalQuestion {
+  scenarioId?: string;
+  equityAsset?: string;
+  bondAsset?: string;
+  equityFraction?: unknown;
+  trials?: number;
+  label?: string;
 }
 
 /** A household's projection input for one scenario, with what it was built from. */
@@ -164,7 +179,7 @@ export class HouseholdProjectionService {
       trials: clampTrials(options.trials),
       ...(options.seed != null ? { seed: options.seed } : {}),
     } as any);
-    return { scenario: built.scenario, excludedAccounts: built.excludedAccounts, ...result };
+    return { scenario: built.scenario, excludedAccounts: built.excludedAccounts, inflationRate: built.input.inflationRate, ...result };
   }
 
   /** The readiness score of the stored plan; a seed makes its market trials repeatable. */
@@ -181,6 +196,91 @@ export class HouseholdProjectionService {
     } as any);
     return { scenario: built.scenario, excludedAccounts: built.excludedAccounts, ...score };
   }
+
+  /** What the plan comes to at each retirement age of the member it is built around. */
+  async retirementAges(
+    householdId: string,
+    userId: string,
+    options: { scenarioId?: string | null; minAge?: unknown; maxAge?: unknown; endAge?: unknown } = {},
+  ) {
+    const built = await this.build(householdId, userId, options.scenarioId);
+    const { currentAge } = built.input;
+    const endAge = wholeAge('endAge', options.endAge ?? built.input.endAge, currentAge + 1);
+    const from = Math.max(currentAge, wholeAge('minAge', options.minAge ?? currentAge + 1, 0));
+    const to = Math.min(endAge, wholeAge('maxAge', options.maxAge ?? 72, from));
+    const plan = { ...built.input, endAge };
+    return {
+      scenario: built.scenario,
+      excludedAccounts: built.excludedAccounts,
+      primaryMemberId: built.primaryMemberId,
+      plannedAge: built.input.retirementAge,
+      ages: compareRetirementAges(plan, built.primaryMemberId, Array.from({ length: to - from + 1 }, (_, i) => from + i)),
+    };
+  }
+
+  async backtest(householdId: string, userId: string, scenarioId?: string | null) {
+    const built = await this.build(householdId, userId, scenarioId);
+    const equityFraction = built.parameters.equityFraction ?? 0.6;
+    const historicalReturns = await this.projections.historicalReturns();
+    return {
+      scenario: built.scenario,
+      excludedAccounts: built.excludedAccounts,
+      equityFraction,
+      ...backtestPlan(built.input, { historicalReturns, equityFraction }),
+    };
+  }
+
+  async guardrails(householdId: string, userId: string, scenarioId?: string | null) {
+    const built = await this.build(householdId, userId, scenarioId);
+    return {
+      scenario: built.scenario,
+      excludedAccounts: built.excludedAccounts,
+      ...guardrailsOnPlan(built.input, { stdDevReturn: built.parameters.volatility ?? 0.12 }),
+    };
+  }
+
+  async successWith(
+    householdId: string,
+    userId: string,
+    options: { scenarioId?: string | null; equityFraction?: unknown; spendingShare?: unknown } = {},
+  ) {
+    const equityFraction = within('equityFraction', options.equityFraction ?? 0.6, 0, 1);
+    const spendingShare = within('spendingShare', options.spendingShare ?? 1, 0, 5);
+    const built = await this.build(householdId, userId, options.scenarioId);
+    return { scenario: built.scenario, successRate: successWith(built.input, { equityFraction, spendingShare }) };
+  }
+
+  /** Percentiles come back in today's dollars. */
+  async historicalScenarios(householdId: string, userId: string, options: HistoricalQuestion = {}) {
+    const equityFraction = within('equityFraction', options.equityFraction ?? 0.6, 0, 1);
+    const built = await this.build(householdId, userId, options.scenarioId);
+    const result = await this.projections.runHistoricalBootstrap({
+      ...built.input,
+      trials: clampTrials(options.trials ?? 500),
+      equityFraction,
+      equityAsset: options.equityAsset,
+      bondAsset: options.bondAsset,
+      label: options.label,
+    });
+    return {
+      scenario: built.scenario,
+      excludedAccounts: built.excludedAccounts,
+      ...result,
+      percentilesByYear: inTodaysDollars(result.percentilesByYear, built.input.inflationRate),
+    };
+  }
+}
+
+function within(name: string, value: unknown, least: number, most: number): number {
+  if (typeof value !== 'number' || !(value >= least && value <= most)) {
+    throw new BadRequestException(`${name} must be a number from ${least} to ${most}.`);
+  }
+  return value;
+}
+
+function wholeAge(name: string, value: unknown, least: number): number {
+  if (!Number.isInteger(value)) throw new BadRequestException(`${name} must be a whole age.`);
+  return within(name, value, least, 120);
 }
 
 const MAX_ACCEPTED_MOVES = 50;

@@ -157,11 +157,11 @@ const SECTIONS: Section[] = [
       },
       {
         q: 'What is historical backtesting?',
-        a: 'Backtesting replays your strategy over every historical 30-year window in the TSX/bond data to see how you would have fared in real market conditions, including crashes.',
+        a: 'Backtesting retires your saved plan into every past market in the TSX and bond data, from 1970 on, to see how you would have fared, crashes included.',
       },
       {
         q: 'What are Guyton-Klinger guardrails?',
-        a: 'GK is a dynamic withdrawal strategy. If your portfolio drops below a "lower guardrail" ratio, you cut spending by 10%. If it rises above an "upper guardrail", you take a 10% raise. This dramatically improves portfolio longevity.',
+        a: 'GK is a dynamic withdrawal strategy. In a year your plan would take more than 7% of your savings, the withdrawal is cut by 10%. In a year it takes less than 4%, after savings have grown, it rises by 10%.',
       },
     ],
   },
@@ -753,11 +753,11 @@ const GUIDE_STEPS: GuideStep[] = [
     icon: <EmojiObjectsIcon />,
     color: '#FFB347',
     concept:
-      'The Retire Finder sweeps every retirement age from 50 to 70, runs a full projection for each, and plots final net worth on a bar chart — showing exactly how much you would have at your planning horizon for every possible retirement date, and where your minimum viable retirement age is.',
+      'The Retire Finder sweeps every retirement age from 50 to 70, runs your saved plan for each, and plots what is left at the end in today\'s dollars. The earliest age that works is the first one where every year is paid for and enough is left.',
     details: [
       {
         heading: 'How to use it',
-        body: 'Set a target net worth (or leave it at $0 as the survival threshold). The chart plots final net worth for each potential retirement age. The earliest age where the bar clears your target is your earliest viable retirement date under your current scenario assumptions.',
+        body: 'Set how much you want left at the end, or leave it at $0. An age works when every year of the plan is paid for and at least that much is left. Only your own retirement age moves. A spouse\'s pay and pensions stay as they are in the plan.',
         type: 'info',
       },
       {
@@ -771,7 +771,7 @@ const GUIDE_STEPS: GuideStep[] = [
         type: 'check',
       },
     ],
-    action: { label: 'Go to Retire Finder', path: '/earliest-retire' },
+    action: { label: 'Go to Retire Finder', path: '/retire-finder' },
     stats: [
       { value: '50–70', label: 'Age range swept in the analysis', color: '#6C63FF' },
       { value: '$1–3M', label: 'Typical net worth difference: age 55 vs 62', color: '#00C49F' },
@@ -828,21 +828,21 @@ const GUIDE_STEPS: GuideStep[] = [
     icon: <TimelineIcon />,
     color: '#546e7a',
     concept:
-      'Historical backtesting runs your withdrawal plan through every rolling historical market window — using what markets actually did, not normally distributed simulations. It tests survival through the 1929 Depression, 1970s stagflation, 2000 tech crash, and 2008 financial crisis.',
+      'Historical backtesting runs your withdrawal plan through every rolling historical market window — using what markets actually did, not normally distributed simulations. The record starts in 1970, so it covers the 1974 slump, the 2000 tech crash and the 2008 financial crisis.',
     details: [
       {
         heading: 'How it differs from Monte Carlo',
-        body: 'Monte Carlo generates random return sequences assuming returns are normally distributed and independent each year. Backtesting uses every real historical sequence that actually occurred — including fat tails, multi-year correlations, and simultaneous high-inflation + low-return periods (like the 1970s) that are underrepresented in a normal distribution.',
+        body: 'Monte Carlo generates random return sequences assuming returns are normally distributed and independent each year. Backtesting uses every real historical sequence that actually occurred — including crashes that cluster and recoveries that follow them, which a normal distribution underrepresents. Inflation stays at the rate in your scenario.',
         type: 'info',
       },
       {
         heading: 'Reading the success rate',
-        body: 'The result shows what percentage of all historical 30-year (or your horizon length) rolling windows your plan survived. A 90%+ backtesting success rate means your plan survived 90% of the worst historical periods ever recorded — including the Great Depression and World War II market disruptions.',
+        body: 'The result shows the share of past markets in which every year of your plan was paid for. Each window starts retirement in a different year since 1970. When your retirement is longer than the record, the years past its end use average returns, and the page says so.',
         type: 'check',
       },
       {
         heading: 'Best case vs. worst case windows',
-        body: 'The tool highlights your best-case and worst-case historical window. The worst case is typically 1929 or 1966 (the start of a decade of stagflation). The best case is often 1982 (the beginning of the longest bull market in history). Examine both to understand the true range of historically possible outcomes.',
+        body: 'The tool highlights your best-case and worst-case historical window. Look at both to see the range of outcomes that have really happened.',
         type: 'tip',
       },
     ],
@@ -866,8 +866,8 @@ const GUIDE_STEPS: GuideStep[] = [
         type: 'info',
       },
       {
-        heading: 'Named worst historical retirements',
-        body: 'The chart highlights the named worst scenarios (e.g., "1966 Stagflation", "1929 Depression"). If your portfolio survives these labeled paths, it is resilient to historical extremes. If it does not, the gap between the line and zero shows exactly how much additional capital or spending reduction is needed.',
+        heading: 'How the futures turned out',
+        body: 'The page sorts the simulated futures from a large surplus to running short partway, so you can see how bad a mix of real past years could get. The record starts in 1970, so earlier crashes are not in it.',
         type: 'warning',
       },
       {
@@ -884,29 +884,29 @@ const GUIDE_STEPS: GuideStep[] = [
     icon: <AutoAwesomeIcon />,
     color: '#6C63FF',
     concept:
-      'The Success Rate Heatmap answers: "how sensitive is my plan to the two biggest uncertainties — annual spending and portfolio return?" It presents a grid where each cell shows the Monte Carlo success rate for a specific spending/return combination, coloured from red (failure) to green (success).',
+      'The Success Rate Heatmap answers: "how sensitive is my plan to the two biggest uncertainties — retirement spending and how much is in stocks?" It presents a grid where each cell shows how often your saved plan pays for every year at that level of spending and that share of stocks, coloured from red (failure) to green (success).',
     details: [
       {
         heading: 'How to read the heatmap',
-        body: 'Rows represent different annual spending levels (e.g., $60K, $70K, $80K, $90K). Columns represent different expected return rates (e.g., 4%, 5%, 6%, 7%). Each cell shows the Monte Carlo success rate for that combination. The colour shifts from red (high failure probability) through yellow to green (high success).',
+        body: 'Columns are retirement spending compared with your plan, from 80% to 130%. Rows are the share of your investments in stocks, from 30% to 80%. The colour shifts from red (high failure probability) through yellow to green (high success).',
         type: 'info',
       },
       {
         heading: 'Your risk boundary',
-        body: 'The boundary between green and yellow/red cells is your plan\'s risk edge. If your current plan lands in the middle of the green zone, you have substantial flexibility. If you are near the boundary, a 1% return shortfall or $10K/year higher spending could move you into the danger zone.',
+        body: 'The boundary between green and yellow/red cells is your plan\'s risk edge. If your current plan lands in the middle of the green zone, you have substantial flexibility. If you are near the boundary, spending a little more could move you into the danger zone.',
         type: 'warning',
       },
       {
-        heading: 'Your current plan is marked',
-        body: 'Your active scenario\'s spending and return rate are highlighted on the heatmap. You can immediately see how much margin you have — and which direction of change is most impactful. If the boundary is closest horizontally (spending axis), reducing spending is the primary lever. If closest vertically (return axis), asset allocation is the lever.',
+        heading: 'Find your plan in the grid',
+        body: 'The 100% column is the spending in your plan. Look to its right to see how much more you could spend before the colour changes, and up and down it to see what a different mix would do.',
         type: 'tip',
       },
     ],
     action: { label: 'Go to Simulations → Success Rate Heatmap', path: '/simulations' },
     stats: [
-      { value: 'Red', label: 'Success rate < 70% — structural changes needed', color: '#e64a19' },
-      { value: 'Yellow', label: 'Success rate 70–85% — moderate risk zone', color: '#FFB347' },
-      { value: 'Green', label: 'Success rate 85%+ — target zone', color: '#00C49F' },
+      { value: 'Red', label: 'Success rate < 70%', color: '#e64a19' },
+      { value: 'Yellow', label: 'Success rate 70–90%', color: '#FFB347' },
+      { value: 'Green', label: 'Success rate above 90%', color: '#00C49F' },
     ],
   },
   {
@@ -919,12 +919,12 @@ const GUIDE_STEPS: GuideStep[] = [
     details: [
       {
         heading: 'The two core guardrail rules',
-        body: 'Prosperity Rule: if your portfolio grows beyond expectations, take a 10% spending raise that year. Capital Preservation Rule: if your current withdrawal rate exceeds 120% of your initial rate (the upper guardrail), cut spending by 10%. Together these rules maintain long-term solvency dynamically without rigid adherence to a fixed dollar amount.',
+        body: 'Prosperity Rule: when a withdrawal is under 4% of savings and savings are a fifth above where retirement started, it rises by 10%. Capital Preservation Rule: when a withdrawal is over 7% of savings, it is cut by 10%. Together these rules maintain long-term solvency dynamically without rigid adherence to a fixed dollar amount.',
         type: 'info',
       },
       {
         heading: 'Reading the Guyton-Klinger chart',
-        body: 'The chart shows your projected spending path under GK rules as a band — the upper bound is the prosperity track, the lower bound is the capital preservation floor. Compare it to your fixed-expense projection line to see how much spending volatility you are accepting in exchange for the higher starting withdrawal.',
+        body: 'The chart shows your savings and each year\'s withdrawal through one made-up run of good and bad markets, in today\'s dollars. Marks show the years a rule cut or raised the withdrawal.',
         type: 'tip',
       },
       {

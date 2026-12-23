@@ -190,7 +190,7 @@ paths:
                 trials: { type: integer, minimum: 100, maximum: 10000, default: 1000 }
                 seed: { type: integer }
       responses:
-        '200': { description: Success rate and percentiles by year, plus left-out accounts }
+        '200': { description: Success rate, percentiles by year in future dollars, inflationRate and left-out accounts }
 
   /projections/household/{householdId}/readiness-score:
     post:
@@ -399,6 +399,112 @@ paths:
                 scenarioId: { type: string }
       responses:
         '200': { description: Scenario, input and left-out accounts }
+
+  /projections/household/{householdId}/retirement-ages:
+    post:
+      summary: A household's own plan at each retirement age of its primary member
+      operationId: compareHouseholdRetirementAges
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: householdId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                scenarioId: { type: string }
+                minAge: { type: integer }
+                maxAge: { type: integer }
+                endAge: { type: number }
+      responses:
+        '200': { description: "What is left at the end and the first short age for each age, in today's dollars" }
+        '404': { description: Household or scenario not found for this user }
+
+  /projections/household/{householdId}/backtest:
+    post:
+      summary: A household's own plan retired into every past market
+      operationId: backtestHousehold
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: householdId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                scenarioId: { type: string }
+      responses:
+        '200': { description: "Success rate, windows by start year, and whether the record was too short, in today's dollars" }
+        '404': { description: Household or scenario not found for this user }
+
+  /projections/household/{householdId}/guardrails:
+    post:
+      summary: A household's own withdrawals with Guyton-Klinger guardrails
+      operationId: runHouseholdGuardrails
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: householdId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                scenarioId: { type: string }
+      responses:
+        '200': { description: "Savings and withdrawals by year, in today's dollars" }
+        '404': { description: Household or scenario not found for this user }
+
+  /projections/household/{householdId}/success-with:
+    post:
+      summary: How often a plan is paid for at another level of retirement spending and share of stocks
+      operationId: scoreHouseholdVariation
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: householdId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [equityFraction, spendingShare]
+              properties:
+                scenarioId: { type: string }
+                equityFraction: { type: number, minimum: 0, maximum: 1 }
+                spendingShare: { type: number, description: 1 is the spending in the plan }
+      responses:
+        '200': { description: "successRate, as a percent" }
+        '404': { description: Household or scenario not found for this user }
+
+  /projections/household/{householdId}/historical-scenarios:
+    post:
+      summary: A household's own plan through blocks of past years
+      operationId: runHouseholdHistoricalScenarios
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: householdId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                scenarioId: { type: string }
+                equityAsset: { type: string }
+                bondAsset: { type: string }
+                equityFraction: { type: number }
+                trials: { type: integer }
+                label: { type: string }
+      responses:
+        '200': { description: "Success rate and percentiles by year, in today's dollars" }
+        '404': { description: Household or scenario not found for this user }
 
   /projections/monte-carlo:
     post:
