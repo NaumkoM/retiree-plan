@@ -115,6 +115,7 @@ const cashFlowInputObject = z.object({
   nonRegBalance: nonNegative,
   rrspContribution: nonNegative.optional(),
   tfsaContribution: nonNegative.optional(),
+  tfsaRoom: z.object({ unused: nonNegative, people: nonNegative.max(20) }).optional(),
   nonRegContribution: nonNegative.optional(),
   rrifConversionAge: age.optional(),
   nonRegTaxDragRate: share.optional(),

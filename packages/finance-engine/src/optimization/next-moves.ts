@@ -320,6 +320,9 @@ const KINDS: Record<string, MoveKind> = {
           ...input,
           cashBalance: (input.cashBalance ?? 0) - fromCash,
           tfsaBalance: input.tfsaBalance + amount,
+          ...(input.tfsaRoom
+            ? { tfsaRoom: { ...input.tfsaRoom, unused: Math.max(0, input.tfsaRoom.unused - amount) } }
+            : {}),
           nonRegBalance,
           ...(input.nonRegBalance > 0 ? { nonRegInitialAcb: cost * (nonRegBalance / input.nonRegBalance) } : {}),
         },

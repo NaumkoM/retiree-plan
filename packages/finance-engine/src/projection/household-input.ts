@@ -232,6 +232,14 @@ export function jointOwnerIdsOf(members: any[], today: Date = new Date()): strin
   return adults.length ? adults : ids;
 }
 
+/** The adults' recorded unused TFSA room. Undefined unless every adult has one recorded. */
+export function knownTfsaRoom(members: any[], today: Date = new Date()): { unused: number; people: number } | undefined {
+  const adultIds = jointOwnerIdsOf(members, today);
+  const rooms = members.filter((m: any) => adultIds.includes(m?.id)).map((m: any) => m.tfsaContributionRoom);
+  if (!rooms.length || rooms.some((room) => room == null)) return undefined;
+  return { unused: rooms.reduce((sum, room) => sum + Math.max(0, room), 0), people: rooms.length };
+}
+
 /** What one scenario changes about a stored income or expense. Unset fields keep the stored value. */
 export interface ScenarioRecordChange {
   annualAmount?: number;
@@ -316,6 +324,7 @@ export function buildHouseholdProjection(
   const { rrsp, tfsa, nonReg, cash: cashBal } = buckets.balances;
   const { rrsp: rrspRate, tfsa: tfsaRate, nonReg: nonRegRate, cash: cashRate } = buckets.returnRates;
 
+  const tfsaRoom = knownTfsaRoom(members, today);
   const nonRegCost = knownCostBasis(buckets.accounts.nonReg);
   // The scenario's own rate comes first (0 means none), and a tax allowance already covers this tax.
   const nonRegIncomeYield =
@@ -428,6 +437,7 @@ export function buildHouseholdProjection(
     cashBalance: cashBal,
     rrspContribution: buckets.contributions.rrsp,
     tfsaContribution: buckets.contributions.tfsa,
+    ...(tfsaRoom ? { tfsaRoom } : {}),
     nonRegContribution: Math.max(0, buckets.contributions.nonReg),
     ...(nonRegCost != null ? { nonRegInitialAcb: nonRegCost } : {}),
     rrifConversionAge: p.rrifStartAge ?? 71,
