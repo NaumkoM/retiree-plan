@@ -1,7 +1,8 @@
-import { useState, useMemo, useEffect, useCallback } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useApi } from './useApi';
-import { applyScenarioChanges, buildMemberPayload, toLiabilityEntries } from '../utils/buildProjectionPayload';
+import { inTodaysDollars } from '@retiree-plan/finance-engine';
+import { shortfallAgeOf, type HouseholdPlanAnswer } from './useHouseholdPlan';
 import type {
   RetirementPlanData,
   PdfProjectionRow,
@@ -9,7 +10,6 @@ import type {
   PdfProjYear,
   PdfMcBand,
 } from '../components/PdfReport';
-import { bucketAccounts } from '@retiree-plan/shared';
 
 type ScenarioProjResult = {
   rows: PdfProjectionRow[];
@@ -25,10 +25,10 @@ type ScenarioProjResult = {
  * Builds a complete `RetirementPlanData` object ready to pass to `PdfDownloadButton`.
  * Fetches per-scenario cash-flow projections and Monte Carlo bands for PDF charts.
  *
- * Designed to be called once (e.g. in the app layout) so the data is computed and
- * cached while the user works — no delay when they click "Export".
+ * Nothing runs until `wanted`: each scenario's 1,000 trials keep the server busy for
+ * seconds, and other pages would wait for them. After that an edit runs it again.
  */
-export function usePlanExport(): {
+export function usePlanExport(wanted: boolean): {
   planData: RetirementPlanData | null;
   projectionsLoading: boolean;
 } {
@@ -41,121 +41,36 @@ export function usePlanExport(): {
 
   const [scenarioProjections, setScenarioProjections] = useState<Record<string, ScenarioProjResult>>({});
   const [projectionsLoading, setProjectionsLoading] = useState(false);
-  const [householdExpenseTotal, setHouseholdExpenseTotal] = useState<number | null>(null);
-
-  const calcAge = useCallback((dob: string | null | undefined): number => {
-    if (!dob) return 40;
-    return new Date().getFullYear() - new Date(dob).getFullYear();
-  }, []);
+  const householdId = households?.[0]?.id;
+  // The plan depends on the expenses too, so an edit to them runs the report again.
+  const { data: expenseItems, isPending: waitingForExpenses } = useQuery<any[]>({
+    queryKey: ['expenses', householdId],
+    queryFn: () => apiFetch(`/expenses/household/${householdId}`),
+    enabled: !!householdId,
+  });
+  const householdExpenseTotal = expenseItems?.length
+    ? expenseItems.reduce((s: number, e: any) => s + (e.annualAmount ?? 0), 0)
+    : null;
 
   useEffect(() => {
     const hh = households?.[0];
-    if (!hh || !hh.scenarios?.length) return;
-    const primaryMember = hh?.members?.[0];
-    if (!primaryMember) return;
+    if (!wanted || !hh || !hh.scenarios?.length || waitingForExpenses) return;
+    if (!hh.members?.length) return;
+    let current = true;
 
     const fetchAllProjections = async () => {
       setProjectionsLoading(true);
       const results: Record<string, ScenarioProjResult> = {};
 
-      const currentAge = calcAge(primaryMember.dateOfBirth);
-      const accounts: any[] = hh.accounts ?? [];
-      const buckets = bucketAccounts(accounts);
-      const rrsp    = buckets.balances.rrsp;
-      const tfsa    = buckets.balances.tfsa;
-      const nonReg  = buckets.balances.nonReg;
-      const cashBal = buckets.balances.cash;
-      const rrspRate   = buckets.returnRates.rrsp;
-      const tfsaRate   = buckets.returnRates.tfsa;
-      const nonRegRate = buckets.returnRates.nonReg;
-      const cashRate   = buckets.returnRates.cash;
-
-      const ENGINE_EXCLUDED = new Set(['CPP', 'OAS']);
-      const incomeSourcesOf = (members: any[]) => members.flatMap((m: any) =>
-        (m.incomeSources ?? [])
-          .filter((src: any) => !ENGINE_EXCLUDED.has(src.type))
-          .map((src: any) => ({
-            type: src.type as string | undefined,
-            annualAmount: src.annualAmount as number,
-            startAge: src.startAge as number | undefined,
-            endAge: src.endAge as number | undefined,
-            indexToInflation: src.indexToInflation !== false,
-          }))
-      );
-
-      // Fetch actual expense line-items for the household
-      let expenseItems: any[] = [];
-      try {
-        expenseItems = await apiFetch(`/expenses/household/${hh.id}`) as any[];
-      } catch { /* fall back to household-level annualExpenses if endpoint fails */ }
-
-      const fetchedTotal = expenseItems.length > 0
-        ? expenseItems.reduce((s: number, e: any) => s + (e.annualAmount ?? 0), 0)
-        : null;
-      setHouseholdExpenseTotal(fetchedTotal);
-
       for (const scenario of hh.scenarios) {
         try {
-          const p: Record<string, any> = (() => {
-            try {
-              return typeof scenario.parameters === 'string'
-                ? JSON.parse(scenario.parameters)
-                : (scenario.parameters ?? {});
-            } catch { return {}; }
-          })();
-          // This scenario's own retirement ages and record changes, applied to the stored plan.
-          const { members, expenses } = applyScenarioChanges<any, any>(hh.members ?? [], expenseItems, p);
-          const scenarioExpenses = expenses ?? [];
-          const totalExpenses = scenarioExpenses.length > 0
-            ? scenarioExpenses.reduce((s: number, e: any) => s + (e.annualAmount ?? 0), 0)
-            : hh.annualExpenses ?? 60_000;
-          const expenseEntries = scenarioExpenses.length > 0
-            ? scenarioExpenses.map((e: any) => ({
-                annualAmount: e.annualAmount as number,
-                ...(e.startAge != null ? { startAge: e.startAge as number } : {}),
-                ...(e.endAge   != null ? { endAge:   e.endAge   as number } : {}),
-                indexToInflation: e.indexToInflation !== false,
-              }))
-            : undefined;
-          const payload: Record<string, unknown> = {
-            currentAge,
-            endAge: p.lifeExpectancy ?? 90,
-            province: primaryMember.province ?? 'ON',
-            employmentIncome: 0,
-            incomeSources: incomeSourcesOf(members),
-            retirementAge: p.retirementAge ?? 65,
-            annualExpenses: totalExpenses,
-            ...(expenseEntries ? { expenseEntries } : {}),
-            liabilities: toLiabilityEntries(hh.liabilities),
-            ...buildMemberPayload(members, primaryMember.id),
-            inflationRate: p.inflationRate ?? 0.02,
-            nominalReturnRate: p.expectedReturnRate ?? 0.06,
-            cppStartAge: p.cppStartAge ?? 65,
-            oasStartAge: p.oasStartAge ?? 65,
-            rrspBalance: rrsp,
-            tfsaBalance: tfsa,
-            nonRegBalance: nonReg,
-            cashBalance: cashBal,
-            rrspContribution: buckets.contributions.rrsp,
-            tfsaContribution: buckets.contributions.tfsa,
-            rrifConversionAge: p.rrifStartAge ?? 71,
-            nonRegTaxDragRate: p.nonRegTaxDragRate ?? 0,
-            investSurplus: p.investSurplus ?? false,
-            cashSavingsRate: cashRate ?? p.cashSavingsRate ?? 0.025,
-            ...(rrspRate != null ? { rrspReturnRate: rrspRate } : {}),
-            ...(tfsaRate != null ? { tfsaReturnRate: tfsaRate } : {}),
-            ...(nonRegRate != null ? { nonRegReturnRate: nonRegRate } : {}),
-            ...(p.glidePathSteps?.length ? { glidePathSteps: p.glidePathSteps } : {}),
-            ...(p.spendingPhases?.length ? { spendingPhases: p.spendingPhases } : {}),
-            ...(p.provinceChanges?.length ? { provinceChanges: p.provinceChanges } : {}),
-          };
-
-          const data: any = await apiFetch('/projections/cash-flow', {
-            method: 'POST',
-            body: JSON.stringify(payload),
-          });
-
-          const years: any[] = Array.isArray(data) ? data : (data.years ?? data.data ?? []);
+          const ask = <T,>(question: string, body: Record<string, unknown> = {}) =>
+            apiFetch<T>(`/projections/household/${hh.id}/${question}`, {
+              method: 'POST',
+              body: JSON.stringify({ scenarioId: scenario.id, ...body }),
+            });
+          const plan = await ask<HouseholdPlanAnswer>('cash-flow');
+          const years: any[] = inTodaysDollars(plan.years, plan.input.inflationRate);
           const rows: PdfProjectionRow[] = years
             .filter((_: any, i: number) => i % 5 === 0 || i === years.length - 1)
             .map((y: any) => ({
@@ -166,11 +81,8 @@ export function usePlanExport(): {
               netWorth: (y.totalNetWorth ?? y.netWorth ?? 0) as number,
             }));
 
-          const depletedYear = years.find((y: any) => ((y.totalNetWorth ?? y.netWorth ?? 0) as number) <= 0);
-          const depleted = depletedYear ? (depletedYear.age as number) : null;
-          const retAge = (p.retirementAge as number | undefined) ?? 65;
-          const atRet = years.find((y: any) => y.age === retAge);
-          const nwAtRetirement = atRet ? ((atRet.totalNetWorth ?? atRet.netWorth ?? 0) as number) : null;
+          const depleted = shortfallAgeOf(plan.years);
+          const nwAtRetirement = years.find((y: any) => y.age === plan.input.retirementAge)?.totalNetWorth ?? null;
 
           const allYears: PdfProjYear[] = years.map((y: any) => ({
             age: y.age as number,
@@ -191,12 +103,9 @@ export function usePlanExport(): {
           let mcBands: PdfMcBand[] = [];
           let successRate: number | null = null;
           try {
-            const mcData: any = await apiFetch('/projections/monte-carlo', {
-              method: 'POST',
-              body: JSON.stringify({ ...payload, trials: 1000 }),
-            });
+            const mcData: any = await ask('monte-carlo', { trials: 1000, seed: 42 });
             successRate = mcData.successRate ?? null;
-            const allBands: any[] = mcData.percentilesByYear ?? [];
+            const allBands: any[] = inTodaysDollars(mcData.percentilesByYear ?? [], mcData.inflationRate);
             mcBands = allBands
               .filter((_: any, i: number) => i % 3 === 0 || i === allBands.length - 1)
               .map((b: any) => ({
@@ -209,19 +118,21 @@ export function usePlanExport(): {
               }));
           } catch { /* Monte Carlo is optional; skip on error */ }
 
-          results[scenario.id] = { rows, allYears, mcBands, successRate, depleted, nwAtRetirement, expenseTotal: totalExpenses };
+          results[scenario.id] = { rows, allYears, mcBands, successRate, depleted, nwAtRetirement, expenseTotal: plan.input.annualExpenses };
         } catch {
           // Skip on error — scenario will appear without projection data
         }
       }
 
+      if (!current) return;
       setScenarioProjections(results);
       setProjectionsLoading(false);
     };
 
     void fetchAllProjections();
+    return () => { current = false; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [households]);
+  }, [wanted, households, expenseItems, waitingForExpenses]);
 
   const planData = useMemo((): RetirementPlanData | null => {
     const hh = households?.[0];

@@ -4,11 +4,11 @@
  * Sources: Bank of Canada, Morningstar Canada, FTSE Russell historical data.
  */
 import { PrismaClient } from '@prisma/client';
-import { PrismaLibSql } from '@prisma/adapter-libsql';
+import { PrismaLibSQL } from '@prisma/adapter-libsql';
 
 const url = process.env.DATABASE_URL;
 if (!url) throw new Error('DATABASE_URL environment variable is required');
-const adapter = new PrismaLibSql({ url });
+const adapter = new PrismaLibSQL({ url });
 const prisma = new PrismaClient({ adapter } as any);
 
 const TSX_RETURNS: Record<number, number> = {

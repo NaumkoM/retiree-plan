@@ -1,4 +1,5 @@
 import { firstShortfallYearIndex, runCashFlowProjection, type CashFlowInput } from '../projection/cash-flow.js';
+import { mulberry32 } from './monte-carlo.js';
 
 export interface HistoricalBootstrapInput extends CashFlowInput {
   /** Historical annual return series for each asset class (blended before passing, or pass raw) */
@@ -39,17 +40,6 @@ export interface HistoricalBootstrapResult {
   };
 }
 
-/** Simple seeded PRNG (Mulberry32) */
-function mulberry32(seed: number): () => number {
-  return () => {
-    seed |= 0;
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
 function percentile(sorted: number[], p: number): number {
   const index = Math.min(Math.floor(p * sorted.length), sorted.length - 1);
   return sorted[index];
@@ -70,7 +60,7 @@ export function runHistoricalBootstrapSimulation(
   const hist = input.historicalReturns;
   const numYears = input.endAge - input.currentAge + 1;
 
-  const initialNetWorth = input.rrspBalance + input.tfsaBalance + input.nonRegBalance;
+  const initialNetWorth = input.rrspBalance + input.tfsaBalance + input.nonRegBalance + (input.cashBalance ?? 0);
 
   // Collect per-trial net-worth paths
   const trialPaths: number[][] = [];
@@ -113,7 +103,8 @@ export function runHistoricalBootstrapSimulation(
   }
 
   // --- Outcome categorisation ---
-  // Based on final net worth vs initial portfolio
+  // Based on final net worth vs initial portfolio, both in today's dollars
+  const deflator = Math.pow(1 + input.inflationRate, 1 - numYears);
   let largeSurplus = 0;  // final >= 150% of initial
   let comfortable = 0;   // final >= 5% of initial (and < 150%)
   let barelyMadeIt = 0;  // final >= 0 but < 5% of initial
@@ -123,7 +114,7 @@ export function runHistoricalBootstrapSimulation(
   const lateDepletionThreshold = Math.floor(numYears * 0.75);
 
   trialPaths.forEach((path, t) => {
-    const finalNW = path[path.length - 1];
+    const finalNW = path[path.length - 1] * deflator;
     const depletionIdx = shortfallIndexes[t];
     if (depletionIdx === -1 && finalNW >= 1.5 * initialNetWorth) {
       largeSurplus++;

@@ -22,5 +22,5 @@ The comparison found three more gaps. The builder ignored a scenario's custom wi
 ## Consequences
 
 - Next moves, highest lasting spending, goals, Projections and Compare count the yearly tax as soon as an account records its investment income. Evergreen's sync fills it in; there is no field on the Accounts page yet.
-- Dashboard, Earliest Retirement, Simulations and the plan report still build their own inputs, so they do not count it.
+- Dashboard, Earliest Retirement, Simulations and the plan report still build their own inputs, so they do not count it. [ADR 0017](0017-every-page-shows-the-stored-plan.md) moved them.
 - New accounts created through the API also keep the `costBasis` they are sent. Before, only an update did.

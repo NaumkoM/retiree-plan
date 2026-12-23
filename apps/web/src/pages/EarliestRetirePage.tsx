@@ -14,19 +14,19 @@ import * as d3 from 'd3';
 import { useApi } from '../hooks/useApi';
 import { CashFlowChart } from '../components/charts/CashFlowChart';
 import type { ProjectionYear } from '../components/charts/CashFlowChart';
-import { calcAge } from '../utils/age';
-import { bucketAccounts } from '@retiree-plan/shared';
-import { buildMemberPayload, toLiabilityEntries } from '../utils/buildProjectionPayload';
+import { ageOn, parseScenarioParameters, primaryMemberOf, type RetirementAgeResult } from '@retiree-plan/finance-engine';
 
 interface Household { id: string; name: string; members: any[]; accounts: any[]; scenarios?: any[]; }
 interface Scenario { id: string; name: string; parameters: string; }
-interface Expense { id: string; annualAmount: number; startAge?: number | null; endAge?: number | null; indexToInflation?: boolean; }
+type SweepPoint = Omit<RetirementAgeResult, 'years'> & { years: ProjectionYear[] };
 
-interface SweepPoint {
-  retirementAge: number;
-  finalNetWorth: number;
-  years: ProjectionYear[];
-}
+interface SweepAnswer { primaryMemberId: string; plannedAge: number; ages: SweepPoint[]; }
+
+/** An age works when every year is paid for and enough is left at the end. */
+const works = (p: SweepPoint, target: number) => p.firstShortfallAge == null && p.finalNetWorth >= target;
+
+const fmt = (n: number): string => n < 0 ? `-${fmt(-n)}`
+  : n >= 1e6 ? `$${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `$${(n / 1e3).toFixed(0)}K` : `$${n.toFixed(0)}`;
 
 // ── Sweep chart ───────────────────────────────────────────────────────────────
 
@@ -59,7 +59,7 @@ function SweepChart({ results, target, selectedAge, onSelect }: SweepChartProps)
       .range([0, iW])
       .padding(0.25);
 
-    const maxNW = Math.max(d3.max(sorted, (d) => d.finalNetWorth) ?? 0, target * 1.25);
+    const maxNW = Math.max(d3.max(sorted, (d) => d.finalNetWorth) ?? 0, target * 1.25, 1);
     const yScale = d3.scaleLinear().domain([0, maxNW]).range([iH, 0]).nice();
 
     d3.select(el).selectAll('*').remove();
@@ -82,15 +82,16 @@ function SweepChart({ results, target, selectedAge, onSelect }: SweepChartProps)
       .attr('class', 'bar')
       .attr('x', (d) => xScale(String(d.retirementAge)) ?? 0)
       .attr('width', xScale.bandwidth())
-      .attr('y', (d) => yScale(Math.max(0, d.finalNetWorth)))
-      .attr('height', (d) => Math.abs(yScale(d.finalNetWorth) - yScale(0)))
+      .attr('y', (d) => Math.min(iH - 4, yScale(Math.max(0, d.finalNetWorth))))
+      // An age that runs short may leave nothing: keep a stub so it can be seen and clicked.
+      .attr('height', (d) => Math.max(4, iH - yScale(Math.max(0, d.finalNetWorth))))
       .attr('rx', 3)
       .attr('fill', (d) =>
         d.retirementAge === selectedAge
           ? '#90CAF9'
-          : d.finalNetWorth >= target
+          : works(d, target)
           ? '#66BB6A'
-          : d.finalNetWorth >= target * 0.7
+          : d.firstShortfallAge == null
           ? '#FFA726'
           : '#EF5350'
       )
@@ -98,7 +99,9 @@ function SweepChart({ results, target, selectedAge, onSelect }: SweepChartProps)
       .style('cursor', 'pointer')
       .on('click', (_e, d) => onSelect(d.retirementAge));
 
-    barEnter.append('title').text((d) => `Age ${d.retirementAge} → $${(d.finalNetWorth / 1e6).toFixed(2)}M`);
+    barEnter.append('title').text((d) => d.firstShortfallAge == null
+      ? `Retire at ${d.retirementAge}: ${fmt(d.finalNetWorth)} left`
+      : `Retire at ${d.retirementAge}: runs short at ${d.firstShortfallAge}`);
 
     // Target line
     if (target > 0 && target <= maxNW) {
@@ -112,7 +115,7 @@ function SweepChart({ results, target, selectedAge, onSelect }: SweepChartProps)
       g.append('text')
         .attr('x', -8).attr('y', ty - 4)
         .attr('fill', '#FFD54F').attr('font-size', 10)
-        .text(`$${(target / 1e6).toFixed(1)}M target`);
+        .text(`${fmt(target)} target`);
     }
 
     // X axis
@@ -123,9 +126,8 @@ function SweepChart({ results, target, selectedAge, onSelect }: SweepChartProps)
       .attr('fill', 'rgba(255,255,255,0.5)').attr('font-size', 11);
 
     // Y axis
-    const fmt = (v: d3.NumberValue) => `$${(Number(v) / 1e6).toFixed(1)}M`;
     g.append('g')
-      .call(d3.axisLeft(yScale).ticks(5).tickFormat(fmt))
+      .call(d3.axisLeft(yScale).ticks(5).tickFormat((v) => fmt(Number(v))))
       .call((ax) => ax.select('.domain').remove())
       .call((ax) => ax.selectAll('.tick line').remove())
       .selectAll('text')
@@ -155,24 +157,18 @@ export function EarliestRetirePage() {
     enabled: !!household?.id,
   });
 
-  const { data: expenseItems } = useQuery<Expense[]>({
-    queryKey: ['expenses', household?.id],
-    queryFn: () => apiFetch(`/expenses/household/${household!.id}`),
-    enabled: !!household?.id,
-  });
-
   // ── Controls state ────────────────────────────────────────────────────────
   const [selectedScenarioId, setSelectedScenarioId] = useState('');
-  const [targetNW, setTargetNW] = useState(1_000_000);
-  const [targetInput, setTargetInput] = useState('1000000');
+  const [targetNW, setTargetNW] = useState(0);
+  const [targetInput, setTargetInput] = useState('');
   const [lifeExpectancy, setLifeExpectancy] = useState(90);
   const [sweepMin, setSweepMin] = useState(45);
   const [sweepMax, setSweepMax] = useState(72);
 
   // ── Sweep state ───────────────────────────────────────────────────────────
   const [sweeping, setSweeping] = useState(false);
-  const [sweepProgress, setSweepProgress] = useState(0);
-  const [sweepResults, setSweepResults] = useState<SweepPoint[]>([]);
+  const [answer, setAnswer] = useState<SweepAnswer | null>(null);
+  const [ranTo, setRanTo] = useState(90);
   const [sweepError, setSweepError] = useState('');
   const [selectedAge, setSelectedAge] = useState<number | null>(null);
 
@@ -190,113 +186,11 @@ export function EarliestRetirePage() {
 
   useEffect(() => {
     if (!selectedScenario) return;
-    try {
-      const p = typeof selectedScenario.parameters === 'string'
-        ? JSON.parse(selectedScenario.parameters)
-        : selectedScenario.parameters;
-      if (p.lifeExpectancy) setLifeExpectancy(p.lifeExpectancy);
-    } catch { /* ignore */ }
+    setLifeExpectancy(parseScenarioParameters(selectedScenario.parameters).lifeExpectancy ?? 90);
   }, [selectedScenario]);
 
-  // Primary member (highest income)
-  const primaryMember = useMemo(() => {
-    const members = household?.members ?? [];
-    if (!members.length) return undefined;
-    return [...members].sort(
-      (a: any, b: any) =>
-        (b.incomeSources?.reduce((s: number, i: any) => s + i.annualAmount, 0) ?? 0) -
-        (a.incomeSources?.reduce((s: number, i: any) => s + i.annualAmount, 0) ?? 0),
-    )[0];
-  }, [household?.members]);
-
-  const currentAge = primaryMember ? calcAge(primaryMember.dateOfBirth) : 40;
-
-  const buildPayloadForAge = useCallback((retirementAge: number) => {
-    if (!household || !selectedScenario) return null;
-    const p = (() => {
-      try {
-        return typeof selectedScenario.parameters === 'string'
-          ? JSON.parse(selectedScenario.parameters)
-          : (selectedScenario.parameters ?? {});
-      } catch { return {}; }
-    })();
-
-    const accounts: any[] = household.accounts ?? [];
-    const buckets = bucketAccounts(accounts);
-    const rrsp    = buckets.balances.rrsp;
-    const tfsa    = buckets.balances.tfsa;
-    const nonReg  = buckets.balances.nonReg;
-    const cashBal = buckets.balances.cash;
-    const rrspRate   = buckets.returnRates.rrsp;
-    const tfsaRate   = buckets.returnRates.tfsa;
-    const nonRegRate = buckets.returnRates.nonReg;
-    const cashRate   = buckets.returnRates.cash;
-
-    const ENGINE_EXCLUDED = new Set(['CPP', 'OAS']);
-    // Income types that represent earned/employment income — must stop at (or before) retirement
-    const EMPLOYMENT_INCOME_TYPES = new Set(['Employment', 'Self-Employment']);
-    const incomeSources = (household.members ?? []).flatMap((m: any) =>
-      (m.incomeSources ?? [])
-        .filter((src: any) => !ENGINE_EXCLUDED.has(src.type))
-        .map((src: any) => {
-          const isEmployment = EMPLOYMENT_INCOME_TYPES.has(src.type);
-          // Cap employment income at the retirement age; other income (Pension, RRSP/RRIF, Investment, Rental) flows through untouched
-          const endAge: number | undefined = isEmployment
-            ? Math.min(src.endAge ?? retirementAge, retirementAge)
-            : (src.endAge as number | undefined);
-          return {
-            type: src.type as string | undefined,
-            annualAmount: src.annualAmount as number,
-            startAge: src.startAge as number | undefined,
-            endAge,
-            indexToInflation: src.indexToInflation !== false,
-          };
-        })
-        // Drop sources that would never contribute (endAge <= currentAge)
-        .filter((src: { endAge: number | undefined }) => src.endAge == null || src.endAge > currentAge)
-    );
-
-    const expenses: any[] = expenseItems ?? [];
-    const totalExpenses = expenses.length > 0
-      ? expenses.reduce((s, e) => s + e.annualAmount, 0)
-      : p.annualExpenses ?? 60_000;
-    const expenseEntries = expenses.length > 0
-      ? expenses.map((e) => ({
-          annualAmount: e.annualAmount,
-          ...(e.startAge != null ? { startAge: e.startAge } : {}),
-          ...(e.endAge   != null ? { endAge:   e.endAge   } : {}),
-          indexToInflation: e.indexToInflation !== false,
-        }))
-      : undefined;
-
-    return {
-      currentAge,
-      endAge: lifeExpectancy,
-      province: (primaryMember as any)?.province ?? 'ON',
-      employmentIncome: 0,
-      incomeSources,
-      retirementAge,
-      annualExpenses: totalExpenses,
-      ...(expenseEntries ? { expenseEntries } : {}),
-      liabilities: toLiabilityEntries((household as any).liabilities),
-      ...buildMemberPayload(household.members ?? [], (primaryMember as any)?.id),
-      inflationRate: p.inflationRate ?? 0.02,
-      nominalReturnRate: p.expectedReturnRate ?? 0.06,
-      cppStartAge: Math.max(p.cppStartAge ?? 65, retirementAge),
-      oasStartAge: Math.max(p.oasStartAge ?? 65, retirementAge),
-      rrspBalance: rrsp, tfsaBalance: tfsa, nonRegBalance: nonReg, cashBalance: cashBal,
-      rrspContribution: buckets.contributions.rrsp,
-      tfsaContribution: buckets.contributions.tfsa,
-      rrifConversionAge: Math.max(p.rrifStartAge ?? 71, retirementAge),
-      nonRegTaxDragRate: p.nonRegTaxDragRate ?? 0,
-      investSurplus: p.investSurplus ?? false,
-      cashSavingsRate: cashRate ?? p.cashSavingsRate ?? 0.025,
-      ...(rrspRate != null ? { rrspReturnRate: rrspRate } : {}),
-      ...(tfsaRate != null ? { tfsaReturnRate: tfsaRate } : {}),
-      ...(nonRegRate != null ? { nonRegReturnRate: nonRegRate } : {}),
-      ...(p.glidePathSteps?.length ? { glidePathSteps: p.glidePathSteps } : {}),
-    };
-  }, [household, selectedScenario, currentAge, lifeExpectancy, primaryMember, expenseItems]);
+  const primaryMember = primaryMemberOf<any>(household?.members ?? []);
+  const currentAge = primaryMember?.dateOfBirth ? ageOn(primaryMember.dateOfBirth) : 40;
 
   const runSweep = useCallback(async () => {
     if (!selectedScenario || !household) {
@@ -305,56 +199,31 @@ export function EarliestRetirePage() {
     }
     setSweeping(true);
     setSweepError('');
-    setSweepResults([]);
+    setAnswer(null);
     setSelectedAge(null);
-
-    const minAge = Math.max(sweepMin, currentAge + 1);
-    const ages = Array.from({ length: sweepMax - minAge + 1 }, (_, i) => minAge + i);
-    const total = ages.length;
-    let done = 0;
-
-    const points = await Promise.all(
-      ages.map(async (age): Promise<SweepPoint | null> => {
-        try {
-          const payload = buildPayloadForAge(age);
-          if (!payload) return null;
-          const data: any = await apiFetch('/projections/cash-flow', {
-            method: 'POST',
-            body: JSON.stringify(payload),
-          });
-          const years: any[] = Array.isArray(data) ? data : (data.years ?? data.data ?? []);
-          const last = years[years.length - 1];
-          const finalNetWorth = (last?.totalNetWorth ?? last?.netWorth ?? 0) as number;
-          return { retirementAge: age, finalNetWorth, years: years as ProjectionYear[] };
-        } catch {
-          return null;
-        } finally {
-          done++;
-          setSweepProgress(done / total);
-        }
-      })
-    );
-
-    const valid = points.filter((p): p is SweepPoint => p !== null);
-    valid.sort((a, b) => a.retirementAge - b.retirementAge);
-    setSweepResults(valid);
-
-    // Auto-select the earliest viable age
-    const earliest = valid.find((p) => p.finalNetWorth >= targetNW);
-    if (earliest) setSelectedAge(earliest.retirementAge);
-    else if (valid.length > 0) setSelectedAge(valid[valid.length - 1].retirementAge);
-
-    setSweeping(false);
-    setSweepProgress(0);
-  }, [selectedScenario, household, sweepMin, sweepMax, currentAge, buildPayloadForAge, apiFetch, targetNW]);
+    try {
+      const minAge = Math.max(sweepMin, currentAge + 1);
+      const result = await apiFetch<SweepAnswer>(`/projections/household/${household.id}/retirement-ages`, {
+        method: 'POST',
+        body: JSON.stringify({ scenarioId: selectedScenario.id, minAge, maxAge: Math.max(sweepMax, minAge), endAge: lifeExpectancy }),
+      });
+      setAnswer(result);
+      setRanTo(lifeExpectancy);
+      setSelectedAge((result.ages.find((p) => works(p, targetNW)) ?? result.ages.at(-1))?.retirementAge ?? null);
+    } catch (e) {
+      setSweepError((e as Error).message);
+    } finally {
+      setSweeping(false);
+    }
+  }, [selectedScenario, household, sweepMin, sweepMax, currentAge, lifeExpectancy, apiFetch, targetNW]);
 
   // ── Derived values ────────────────────────────────────────────────────────
-  const sorted = useMemo(() => [...sweepResults].sort((a, b) => a.retirementAge - b.retirementAge), [sweepResults]);
-  const earliestViable = useMemo(() => sorted.find((p) => p.finalNetWorth >= targetNW), [sorted, targetNW]);
+  const sorted = useMemo(() => answer?.ages ?? [], [answer]);
+  const earliestViable = useMemo(() => sorted.find((p) => works(p, targetNW)), [sorted, targetNW]);
   const selectedPoint = useMemo(() => sorted.find((p) => p.retirementAge === selectedAge), [sorted, selectedAge]);
 
-  const fmt = (n: number) =>
-    n >= 1e6 ? `$${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `$${(n / 1e3).toFixed(0)}K` : `$${n.toFixed(0)}`;
+  const names = (household?.members ?? []) as { id: string; name: string }[];
+  const who = names.find((m) => m.id === answer?.primaryMemberId)?.name ?? primaryMember?.name;
 
   return (
     <Box>
@@ -365,7 +234,8 @@ export function EarliestRetirePage() {
           Earliest Retirement Finder
         </Typography>
         <Typography variant="body1" color="text.secondary" sx={{ mt: 0.5 }}>
-          Find the earliest age you could retire and still reach your wealth target by end of your timeline.
+          The earliest age {who ?? 'you'} could retire with every year of the plan still paid for. Amounts are in today's dollars.
+          {names.length > 1 && ' Everyone else retires at the age the scenario gives them.'}
         </Typography>
       </Box>
 
@@ -384,7 +254,7 @@ export function EarliestRetirePage() {
                 value={selectedScenarioId}
                 onChange={(e) => setSelectedScenarioId(e.target.value)}
                 disabled={!scenarios?.length}
-                helperText="Income, accounts & expenses come from this scenario"
+                helperText="Everything else comes from your saved plan"
               >
                 {(scenarios ?? []).map((s) => <MenuItem key={s.id} value={s.id}>{s.name}</MenuItem>)}
               </TextField>
@@ -393,15 +263,15 @@ export function EarliestRetirePage() {
             {/* Target NW */}
             <Grid size={{ xs: 12, sm: 3 }}>
               <TextField
-                label="Target Net Worth at End" size="small" fullWidth
+                label="Leave at the end" placeholder="0" size="small" fullWidth
                 value={targetInput}
                 onChange={(e) => {
                   setTargetInput(e.target.value);
-                  const n = parseFloat(e.target.value.replace(/,/g, ''));
-                  if (!isNaN(n) && n > 0) setTargetNW(n);
+                  setTargetNW(Number(e.target.value.replace(/\D/g, '')) || 0);
                 }}
                 InputProps={{ startAdornment: <InputAdornment position="start">$</InputAdornment> }}
-                helperText={`Current target: ${fmt(targetNW)}`}
+                InputLabelProps={{ shrink: true }}
+                helperText="Savings less debts, property not counted"
               />
             </Grid>
 
@@ -445,14 +315,7 @@ export function EarliestRetirePage() {
             </Grid>
           </Grid>
 
-          {sweeping && (
-            <Box sx={{ mt: 2 }}>
-              <LinearProgress variant="determinate" value={sweepProgress * 100} />
-              <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5, display: 'block' }}>
-                Running projections for ages {sweepMin}–{sweepMax}… ({Math.round(sweepProgress * 100)}%)
-              </Typography>
-            </Box>
-          )}
+          {sweeping && <LinearProgress sx={{ mt: 2 }} />}
           {sweepError && <Alert severity="error" sx={{ mt: 2 }}>{sweepError}</Alert>}
         </CardContent>
       </Card>
@@ -478,7 +341,7 @@ export function EarliestRetirePage() {
                       <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 0.5 }}>
                         <CheckCircleIcon color="success" fontSize="small" />
                         <Typography variant="body2" color="success.main">
-                          Ends with {fmt(earliestViable.finalNetWorth)}
+                          {fmt(earliestViable.finalNetWorth)} left at {ranTo}
                         </Typography>
                       </Stack>
                     </>
@@ -490,7 +353,7 @@ export function EarliestRetirePage() {
                       <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 0.5 }}>
                         <CancelIcon color="error" fontSize="small" />
                         <Typography variant="body2" color="error.main">
-                          No age in range reaches {fmt(targetNW)}
+                          {targetNW > 0 ? `No age tested lasts and leaves ${fmt(targetNW)}` : 'The plan runs short at every age tested'}
                         </Typography>
                       </Stack>
                     </>
@@ -502,9 +365,9 @@ export function EarliestRetirePage() {
             <Grid size={{ xs: 12, sm: 4 }}>
               <Card sx={{ height: '100%' }}>
                 <CardContent>
-                  <Typography variant="overline" color="text.secondary">Ages Meeting Target</Typography>
+                  <Typography variant="overline" color="text.secondary">Ages That Work</Typography>
                   <Typography variant="h3" fontWeight={700}>
-                    {sorted.filter((p) => p.finalNetWorth >= targetNW).length}
+                    {sorted.filter((p) => works(p, targetNW)).length}
                     <Typography component="span" variant="h6" color="text.secondary"> / {sorted.length}</Typography>
                   </Typography>
                   <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
@@ -518,7 +381,7 @@ export function EarliestRetirePage() {
               <Grid size={{ xs: 12, sm: 4 }}>
                 <Card sx={{
                   borderLeft: '4px solid',
-                  borderColor: selectedPoint.finalNetWorth >= targetNW ? '#90CAF9' : 'warning.main',
+                  borderColor: works(selectedPoint, targetNW) ? '#90CAF9' : 'warning.main',
                   height: '100%',
                 }}>
                   <CardContent>
@@ -528,9 +391,11 @@ export function EarliestRetirePage() {
                     </Typography>
                     <Chip
                       size="small"
-                      icon={selectedPoint.finalNetWorth >= targetNW ? <CheckCircleIcon /> : <CancelIcon />}
-                      label={selectedPoint.finalNetWorth >= targetNW ? `${fmt(selectedPoint.finalNetWorth - targetNW)} above target` : `${fmt(targetNW - selectedPoint.finalNetWorth)} below target`}
-                      color={selectedPoint.finalNetWorth >= targetNW ? 'success' : 'warning'}
+                      icon={works(selectedPoint, targetNW) ? <CheckCircleIcon /> : <CancelIcon />}
+                      label={selectedPoint.firstShortfallAge != null ? `Runs short at age ${selectedPoint.firstShortfallAge}`
+                        : works(selectedPoint, targetNW) ? 'Every year is paid for'
+                        : `${fmt(targetNW - selectedPoint.finalNetWorth)} less than you want to leave`}
+                      color={works(selectedPoint, targetNW) ? 'success' : 'warning'}
                       variant="outlined"
                       sx={{ mt: 0.75 }}
                     />
@@ -545,26 +410,29 @@ export function EarliestRetirePage() {
             <CardContent>
               <Stack direction="row" justifyContent="space-between" alignItems="flex-start" sx={{ mb: 1.5 }}>
                 <Box>
-                  <Typography variant="subtitle1" fontWeight={600}>Final Net Worth by Retirement Age</Typography>
+                  <Typography variant="subtitle1" fontWeight={600}>What Is Left by Retirement Age</Typography>
                   <Typography variant="body2" color="text.secondary">
-                    Net worth at age {lifeExpectancy} for each tested retirement age · Click a bar to see full projection
+                    Savings less debts at age {ranTo}, in today's dollars. Click a bar to see the full projection.
                   </Typography>
                 </Box>
                 <Stack direction="row" spacing={1.5} alignItems="center">
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
                     <Box sx={{ width: 10, height: 10, borderRadius: 1, bgcolor: '#66BB6A' }} />
-                    <Typography variant="caption" color="text.secondary">Meets target</Typography>
+                    <Typography variant="caption" color="text.secondary">Works</Typography>
                   </Box>
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
                     <Box sx={{ width: 10, height: 10, borderRadius: 1, bgcolor: '#FFA726' }} />
-                    <Typography variant="caption" color="text.secondary">Close (&gt;70%)</Typography>
+                    <Typography variant="caption" color="text.secondary">Lasts, but leaves less</Typography>
                   </Box>
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
                     <Box sx={{ width: 10, height: 10, borderRadius: 1, bgcolor: '#EF5350' }} />
-                    <Typography variant="caption" color="text.secondary">Below target</Typography>
+                    <Typography variant="caption" color="text.secondary">Runs short</Typography>
                   </Box>
                 </Stack>
               </Stack>
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
+                The plan has {who ?? 'you'} retiring at {answer?.plannedAge}. Pensions keep their recorded amounts, so an age that would shrink one looks better than it is.
+              </Typography>
               <SweepChart
                 results={sorted}
                 target={targetNW}
@@ -606,12 +474,12 @@ export function EarliestRetirePage() {
                   <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', mb: 2 }}>
                     <Chip label={`Retire at ${selectedAge}`} color="primary" variant="outlined" size="small" />
                     <Chip
-                      label={`Final NW: ${fmt(selectedPoint.finalNetWorth)}`}
-                      color={selectedPoint.finalNetWorth >= targetNW ? 'success' : 'warning'}
+                      label={`Left at the end: ${fmt(selectedPoint.finalNetWorth)}`}
+                      color={works(selectedPoint, targetNW) ? 'success' : 'warning'}
                       size="small"
                     />
                     <Chip
-                      label={`Life to age ${lifeExpectancy}`}
+                      label={`Plan to age ${ranTo}`}
                       variant="outlined"
                       size="small"
                     />
@@ -620,8 +488,6 @@ export function EarliestRetirePage() {
                     data={selectedPoint.years}
                     milestones={[
                       { age: selectedAge!, label: 'Retire', color: '#FF9800', type: 'event' },
-                      { age: Math.max(selectedAge!, 65), label: 'CPP/OAS', color: '#4CAF50', type: 'event' },
-                      { age: Math.max(selectedAge!, 71), label: 'RRIF', color: '#9C27B0', type: 'event' },
                     ]}
                   />
                 </>
@@ -646,9 +512,8 @@ export function EarliestRetirePage() {
               Configure your settings and click "Find Earliest"
             </Typography>
             <Typography variant="body2" color="text.disabled">
-              The finder will test every retirement age from {sweepMin} to {sweepMax}, running a full
-              cash-flow projection for each one, then highlight the earliest age where you still end
-              with {fmt(targetNW)}.
+              Each retirement age from {sweepMin} to {sweepMax} is run through your whole plan. A pension keeps its
+              recorded amount at every age, so an age that would shrink it looks better than it is.
             </Typography>
           </CardContent>
         </Card>

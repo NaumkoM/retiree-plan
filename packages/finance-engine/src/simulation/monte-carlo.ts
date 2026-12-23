@@ -20,7 +20,7 @@ export interface MonteCarloInput extends CashFlowInput {
  * Simple seeded PRNG (Mulberry32).
  * Good enough for simulation; not cryptographic.
  */
-function mulberry32(seed: number): () => number {
+export function mulberry32(seed: number): () => number {
   return () => {
     seed |= 0;
     seed = (seed + 0x6d2b79f5) | 0;
@@ -33,7 +33,7 @@ function mulberry32(seed: number): () => number {
 /**
  * Box-Muller transform to generate normal random variates.
  */
-function normalRandom(rand: () => number, mean: number, stdDev: number): number {
+export function normalRandom(rand: () => number, mean: number, stdDev: number): number {
   const u1 = 1 - rand(); // (0, 1], so the logarithm is finite
   const u2 = rand();
   const z = Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);

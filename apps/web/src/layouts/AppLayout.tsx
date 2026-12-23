@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import TourIcon from '@mui/icons-material/Tour';
 import NotificationsIcon from '@mui/icons-material/Notifications';
 import { useTour } from '../contexts/TourContext';
@@ -51,8 +51,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useQuery } from '@tanstack/react-query';
 import { useApi } from '../hooks/useApi';
 import { WhatIfDrawer } from '../components/WhatIfDrawer';
-import { bucketAccounts } from '@retiree-plan/shared';
-import { buildProjectionPayload } from '../utils/buildProjectionPayload';
+import { useHouseholdPlan } from '../hooks/useHouseholdPlan';
 
 const DRAWER_WIDTH = 260;
 const INSIGHT_COUNT_STORAGE_KEY = 'retiree-plan-insight-count';
@@ -80,7 +79,7 @@ const NAV_ITEMS = [
 ];
 
 /**
- * Fetches the base-case projection once (shares the cache key with DashboardPage) and
+ * Fetches the household's plan (shared with DashboardPage) and
  * registers the What-If Calculator globally so it's available on every page.
  * Must be rendered inside QuickActionsProvider.
  */
@@ -96,61 +95,8 @@ function GlobalWhatIfController() {
   });
 
   const hh = households?.[0];
-  const primaryMember = hh?.members?.[0];
-  const accounts: any[] = useMemo(() => hh?.accounts ?? [], [hh]);
-  const scenarios: any[] = useMemo(() => hh?.scenarios ?? [], [hh]);
-
-  const currentAge = useMemo(() => {
-    const dob = primaryMember?.dateOfBirth;
-    if (!dob) return 45;
-    return new Date().getFullYear() - new Date(dob).getFullYear();
-  }, [primaryMember?.dateOfBirth]);
-
-  const retirementAge: number = primaryMember?.retirementAge ?? 65;
-
-  const rrspTotal = useMemo(() => bucketAccounts(accounts).balances.rrsp, [accounts]);
-  const tfsaTotal = useMemo(() => bucketAccounts(accounts).balances.tfsa, [accounts]);
-  const nonRegTotal = useMemo(() => bucketAccounts(accounts).balances.nonReg, [accounts]);
-  const cashTotal = useMemo(() => bucketAccounts(accounts).balances.cash, [accounts]);
-  const totalPortfolio = rrspTotal + tfsaTotal + nonRegTotal + cashTotal;
-
-  const firstScenarioParams = useMemo<Record<string, any>>(() => {
-    const raw = scenarios[0]?.parameters;
-    if (!raw) return {};
-    if (typeof raw === 'string') { try { return JSON.parse(raw); } catch { return {}; } }
-    return raw as Record<string, any>;
-  }, [scenarios]);
-
-  // Same builder as the projections page and the API's household routes; the sidebar
-  // keeps its own retirement age (the primary member's) and the household's expense total.
-  const projPayload = useMemo(() => {
-    if (!hh || !primaryMember) return null;
-    return buildProjectionPayload(hh, {
-      ...firstScenarioParams,
-      retirementAge,
-      annualExpenses: firstScenarioParams.annualExpenses ?? hh.annualExpenses,
-    });
-  }, [hh, primaryMember, retirementAge, firstScenarioParams]);
-
-  const { data: projData } = useQuery<any[]>({
-    queryKey: ['dash-projection', hh?.id],
-    queryFn: async () => {
-      const raw: any = await apiFetch('/projections/cash-flow', { method: 'POST', body: JSON.stringify(projPayload) });
-      return Array.isArray(raw) ? raw : (raw.years ?? raw.data ?? []);
-    },
-    enabled: !!projPayload && totalPortfolio > 0,
-    staleTime: 5 * 60 * 1000,
-    retry: false,
-  });
-
-  const baselineData = useMemo(
-    () =>
-      (projData ?? []).map((y: any) => ({
-        age: y.age as number,
-        totalNetWorth: Math.max(0, (y.totalNetWorth ?? y.netWorth ?? 0) as number),
-      })),
-    [projData],
-  );
+  const hasPlan = !!hh?.members?.length && !!hh?.accounts?.some((a: any) => a.balance > 0);
+  const { plan, realYears } = useHouseholdPlan(hh?.id, hasPlan);
 
   useEffect(() => {
     setWhatIfAction(() => setWhatIfOpen(true));
@@ -161,8 +107,9 @@ function GlobalWhatIfController() {
     <WhatIfDrawer
       open={whatIfOpen}
       onClose={() => setWhatIfOpen(false)}
-      baselineInput={projPayload as any}
-      baselineData={baselineData}
+      baselineInput={plan?.input ?? null}
+      primaryMemberId={plan?.primaryMemberId}
+      baselineData={realYears ?? null}
     />
   );
 }

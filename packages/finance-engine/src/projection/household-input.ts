@@ -274,6 +274,14 @@ export function applyScenarioChanges<M extends any, E extends ProjectionExpense>
   };
 }
 
+/** The member whose ages the plan counts in: the one with the highest total income. */
+export function primaryMemberOf<M extends { id: string; incomeSources?: { annualAmount: number }[] | null }>(
+  members: readonly M[],
+): M | undefined {
+  const income = (m: M) => m.incomeSources?.reduce((sum, i) => sum + i.annualAmount, 0) ?? 0;
+  return [...members].sort((a, b) => income(b) - income(a))[0];
+}
+
 /**
  * Builds the engine input for a household and one scenario's parameters, plus the
  * accounts the projection leaves out. The one path from stored household data to a
@@ -291,13 +299,8 @@ export function buildHouseholdProjection(
   const { members, expenses: expenseItems } = applyScenarioChanges(storedMembers, storedExpenses, parsedParams);
   if (!members.length) return null;
 
-  // Primary member = highest total income earner (drives currentAge / province), chosen from the
-  // stored incomes so that a scenario never changes whose ages the plan counts in.
-  const primaryId = ([...storedMembers].sort(
-    (a: any, b: any) =>
-      (b.incomeSources?.reduce((s: number, i: any) => s + i.annualAmount, 0) ?? 0) -
-      (a.incomeSources?.reduce((s: number, i: any) => s + i.annualAmount, 0) ?? 0),
-  )[0] as any)?.id;
+  // Chosen from the stored incomes, so that a scenario never changes whose ages the plan counts in.
+  const primaryId = primaryMemberOf(storedMembers)?.id;
   const primaryMember = (members.find((m: any) => m.id === primaryId) ?? members[0]) as any;
 
   if (!primaryMember) return null;

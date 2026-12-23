@@ -12,13 +12,16 @@ import {
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import * as d3 from 'd3';
-import type { CashFlowInput } from '@retiree-plan/finance-engine';
+import { inTodaysDollars, resolveReturnRate, withRetirementAge, type CashFlowInput } from '@retiree-plan/finance-engine';
 import { useProjectionWorker } from '../hooks/useProjectionWorker';
 
 interface WhatIfDrawerProps {
   open: boolean;
   onClose: () => void;
   baselineInput: CashFlowInput | null;
+  /** Whose retirement age the slider moves. */
+  primaryMemberId?: string;
+  /** In today's dollars. */
   baselineData: { age: number; totalNetWorth: number }[] | null;
 }
 
@@ -85,7 +88,7 @@ function findNetWorthAtAge(points: NetWorthPoint[], targetAge: number): number |
   return closest.totalNetWorth;
 }
 
-export function WhatIfDrawer({ open, onClose, baselineInput, baselineData }: WhatIfDrawerProps) {
+export function WhatIfDrawer({ open, onClose, baselineInput, primaryMemberId, baselineData }: WhatIfDrawerProps) {
   const theme = useTheme();
   const svgRef = useRef<SVGSVGElement | null>(null);
 
@@ -126,14 +129,20 @@ export function WhatIfDrawer({ open, onClose, baselineInput, baselineData }: Wha
     const splitContribution = annualExtraContribution / 2;
 
     return {
-      ...baselineInput,
+      ...withRetirementAge(baselineInput, primaryMemberId, adjustedRetirementAge),
       endAge: adjustedEndAge,
-      retirementAge: adjustedRetirementAge,
-      nominalReturnRate: baselineInput.nominalReturnRate + returnRateDeltaPct / 100,
+      // Given year by year, the change reaches accounts with their own rate and glide paths too.
+      ...(returnRateDeltaPct !== 0
+        ? {
+            yearlyReturnRates: Array.from({ length: adjustedEndAge - baselineInput.currentAge + 1 }, (_, i) =>
+              resolveReturnRate(baselineInput.currentAge + i, baselineInput.nominalReturnRate, baselineInput.glidePathSteps)
+                + returnRateDeltaPct / 100),
+          }
+        : {}),
       rrspContribution: (baselineInput.rrspContribution ?? 0) + splitContribution,
       tfsaContribution: (baselineInput.tfsaContribution ?? 0) + splitContribution,
     };
-  }, [baselineInput, extraMonthlySavings, returnRateDeltaPct, retirementAgeShift, lifeExpectancy]);
+  }, [baselineInput, primaryMemberId, extraMonthlySavings, returnRateDeltaPct, retirementAgeShift, lifeExpectancy]);
 
   useEffect(() => {
     if (!open || !modifiedInput) return;
@@ -143,10 +152,10 @@ export function WhatIfDrawer({ open, onClose, baselineInput, baselineData }: Wha
   const whatIfSeries = useMemo<NetWorthPoint[]>(() => {
     if (!Array.isArray(data) || data.length === 0) return [];
 
-    return data
+    return inTodaysDollars(data, baselineInput?.inflationRate ?? 0)
       .map((year) => ({ age: year.age, totalNetWorth: year.totalNetWorth }))
       .sort((a, b) => a.age - b.age);
-  }, [data]);
+  }, [data, baselineInput?.inflationRate]);
 
   const chartReady = baselineSeries.length > 0;
 
@@ -444,7 +453,7 @@ export function WhatIfDrawer({ open, onClose, baselineInput, baselineData }: Wha
         )}
 
         <Box sx={{ mt: 'auto', pt: 1 }}>
-          <Chip label="Exploratory — not saved" variant="outlined" size="small" />
+          <Chip label="In today's dollars. Nothing is saved." variant="outlined" size="small" />
         </Box>
       </Box>
     </Drawer>

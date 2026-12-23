@@ -1,7 +1,7 @@
 import { Controller, Post, Body, Param, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { ProjectionsService } from './projections.service';
-import { HouseholdProjectionService, type HouseholdQuestion } from './household-projection.service';
+import { HouseholdProjectionService, type HistoricalQuestion, type HouseholdQuestion } from './household-projection.service';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { cashFlowInputSchema, monteCarloInputSchema } from '@retiree-plan/shared';
 import { checkProjectionInput } from './projection-contract';
@@ -85,6 +85,59 @@ export class ProjectionsController {
     return this.householdProjections.goals(householdId, user.id, body?.scenarioId);
   }
 
+  /**
+   * What the plan comes to at each retirement age of the member it is built around, from
+   * `minAge` to `maxAge`, in today's dollars. Everyone else keeps their own age.
+   */
+  @Post('household/:householdId/retirement-ages')
+  compareHouseholdRetirementAges(
+    @CurrentUser() user: { id: string },
+    @Param('householdId') householdId: string,
+    @Body() body: { scenarioId?: string; minAge?: unknown; maxAge?: unknown; endAge?: unknown } = {},
+  ) {
+    return this.householdProjections.retirementAges(householdId, user.id, body ?? {});
+  }
+
+  /** Retires a household's own plan into each past market on record. */
+  @Post('household/:householdId/backtest')
+  backtestHousehold(
+    @CurrentUser() user: { id: string },
+    @Param('householdId') householdId: string,
+    @Body() body: { scenarioId?: string } = {},
+  ) {
+    return this.householdProjections.backtest(householdId, user.id, body?.scenarioId);
+  }
+
+  /** The plan's own withdrawals, cut or raised as savings fall or grow (Guyton-Klinger). */
+  @Post('household/:householdId/guardrails')
+  runHouseholdGuardrails(
+    @CurrentUser() user: { id: string },
+    @Param('householdId') householdId: string,
+    @Body() body: { scenarioId?: string } = {},
+  ) {
+    return this.householdProjections.guardrails(householdId, user.id, body?.scenarioId);
+  }
+
+  /** How often the plan is paid for with other retirement spending and another share of stocks. */
+  @Post('household/:householdId/success-with')
+  runHouseholdSuccessWith(
+    @CurrentUser() user: { id: string },
+    @Param('householdId') householdId: string,
+    @Body() body: { scenarioId?: string; equityFraction?: unknown; spendingShare?: unknown } = {},
+  ) {
+    return this.householdProjections.successWith(householdId, user.id, body ?? {});
+  }
+
+  /** Runs a household's own plan through years drawn at random from real market history. */
+  @Post('household/:householdId/historical-scenarios')
+  runHouseholdHistoricalScenarios(
+    @CurrentUser() user: { id: string },
+    @Param('householdId') householdId: string,
+    @Body() body: HistoricalQuestion = {},
+  ) {
+    return this.householdProjections.historicalScenarios(householdId, user.id, body ?? {});
+  }
+
   /** The engine input the server would run for a household, without running it. */
   @Post('household/:householdId/input')
   async householdProjectionInput(
@@ -122,32 +175,6 @@ export class ProjectionsController {
     return this.projectionsService.runMonteCarlo(checkProjectionInput(monteCarloInputSchema, normalized));
   }
 
-  @Post('backtest')
-  runBacktest(@Body() body: any) {
-    return this.projectionsService.runBacktest(body);
-  }
-
-  @Post('guyton-klinger')
-  runGuytonKlinger(@Body() body: any) {
-    const normalized = {
-      ...body,
-      stdDevReturn: body.stdDevReturn ?? body.volatility ?? 0.12,
-    };
-    const result = this.projectionsService.runGKSimulation(normalized);
-    // Normalise response to match frontend expectations
-    return {
-      ...result,
-      portfolioSurvived: result.finalPortfolio > 0,
-      initialWithdrawal: body.initialWithdrawal ?? 0,
-      totalWithdrawn: result.totalWithdrawals,
-      years: result.years.map((y: any, i: number) => ({
-        ...y,
-        portfolioBalance: y.portfolioValue ?? y.portfolioBalance ?? 0,
-        age: body.retirementAge != null ? body.retirementAge + i : undefined,
-      })),
-    };
-  }
-
   @Post('estate')
   runEstate(@Body() body: any) {
     return this.projectionsService.runEstateCalculation(body);
@@ -156,31 +183,6 @@ export class ProjectionsController {
   @Post('estate/strategies')
   runLegacyStrategies(@Body() body: any) {
     return this.projectionsService.runLegacyStrategies(body);
-  }
-
-  @Post('readiness-score')
-  computeReadinessScore(@Body() body: any) {
-    return this.projectionsService.computeReadinessScore(body);
-  }
-
-  @Post('historical-scenarios')
-  runHistoricalScenarios(@Body() body: any) {
-    const normalized = {
-      ...body,
-      endAge: body.endAge ?? body.lifeExpectancy ?? 90,
-      annualExpenses: body.annualExpenses ?? body.annualExpensesInRetirement ?? 60_000,
-      employmentIncome: body.employmentIncome ?? body.annualIncome ?? 0,
-      nominalReturnRate: body.nominalReturnRate ?? body.expectedReturn ?? 0.06,
-      cppStartAge: body.cppStartAge ?? 65,
-      oasStartAge: body.oasStartAge ?? 65,
-      province: body.province ?? 'ON',
-      trials: body.trials ?? 500,
-      equityFraction: body.equityFraction ?? 0.6,
-      equityAsset: body.equityAsset ?? 'TSX',
-      bondAsset: body.bondAsset ?? 'CA_BOND',
-      label: body.label,
-    };
-    return this.projectionsService.runHistoricalBootstrap(normalized);
   }
 
   @Post('insights')

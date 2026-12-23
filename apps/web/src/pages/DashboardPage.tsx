@@ -24,13 +24,13 @@ import { useEffect, useRef, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
 import * as d3 from 'd3';
-import { calculatePlanCompleteness } from '@retiree-plan/finance-engine';
+import { ageOn, calculatePlanCompleteness, primaryMemberOf } from '@retiree-plan/finance-engine';
 import { ReadinessGauge } from '../components/charts/ReadinessGauge';
 import { AssumptionsAuditDialog } from '../components/AssumptionsAuditDialog';
 import { DecisionReviewCard } from '../components/dashboard/DecisionReviewCard';
 import { useApi } from '../hooks/useApi';
 import { bucketAccounts } from '@retiree-plan/shared';
-import { buildMemberPayload, toLiabilityEntries } from '../utils/buildProjectionPayload';
+import { shortfallAgeOf, useHouseholdPlan } from '../hooks/useHouseholdPlan';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -72,17 +72,13 @@ const ASSUMPTIONS_DISMISS_STORAGE_KEY = 'retiree-plan-assumptions-dismissed';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-const money = (n: number, compact = false) =>
+const money = (n: number, compact = false): string =>
   compact
-    ? n >= 1_000_000 ? `$${(n / 1_000_000).toFixed(2)}M`
+    ? n < 0 ? `-${money(-n, true)}`
+      : n >= 1_000_000 ? `$${(n / 1_000_000).toFixed(2)}M`
       : n >= 1_000 ? `$${(n / 1_000).toFixed(0)}K`
       : `$${n.toFixed(0)}`
     : new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD', maximumFractionDigits: 0 }).format(n);
-
-function ageNow(dob?: string): number {
-  if (!dob) return 45;
-  return new Date().getFullYear() - new Date(dob).getFullYear();
-}
 
 function parseParams(raw: string | Record<string, any> | undefined): Record<string, any> {
   if (!raw) return {};
@@ -493,9 +489,9 @@ function ReadinessScoreCard({ data, loading, projData, depletionAge, nwAtRetirem
       color: mcSuccessRate >= 80 ? theme.palette.success.main : mcSuccessRate >= 60 ? theme.palette.warning.main : theme.palette.error.main,
     },
     {
-      label: portfolioSurvives ? 'Portfolio Survives To' : 'Portfolio Depletes At',
+      label: portfolioSurvives ? 'Savings Last To' : 'Savings Run Short At',
       value: `Age ${surviveAge}`,
-      sub: portfolioSurvives ? `Past life expectancy (${lifeExpectancy ?? 90})` : '⚠ Shortfall detected',
+      sub: portfolioSurvives ? 'The end of your plan' : '⚠ Some spending is not covered',
       color: portfolioSurvives ? theme.palette.success.main : theme.palette.error.main,
     },
     {
@@ -1017,16 +1013,10 @@ export function DashboardPage() {
   });
 
   const hh = households?.[0];
-  const primaryMember = hh?.members?.[0];
   const accounts = hh?.accounts ?? [];
   const scenarios = hh?.scenarios ?? [];
 
   // Aggregates
-  const currentAge = ageNow(primaryMember?.dateOfBirth);
-  const retirementAge = primaryMember?.retirementAge ?? 65;
-  const yearsToRetire = Math.max(0, retirementAge - currentAge);
-  const retirementYear = new Date().getFullYear() + yearsToRetire;
-
   const rrspTotal   = bucketAccounts(accounts).balances.rrsp;
   const tfsaTotal   = bucketAccounts(accounts).balances.tfsa;
   const nonRegTotal = bucketAccounts(accounts).balances.nonReg;
@@ -1041,58 +1031,20 @@ export function DashboardPage() {
     { label: 'Cash / Savings', value: cashTotal,   color: '#74B9FF' },
   ].filter(s => s.value > 0);
 
-  // Pull key ages from first scenario parameters (fallback to defaults)
+  // ── The household's own plan, run on the server like every other page's ──────
+  const hasPlan = !!hh?.members?.length && totalPortfolio > 0;
+  const { plan, realYears: projData, isLoading: projLoading } = useHouseholdPlan(hh?.id, hasPlan);
+
+  // Until the plan answers, the same facts come from the household and its first scenario.
   const firstScenarioParams = useMemo(() => parseParams(scenarios[0]?.parameters), [scenarios]);
-  const cppStartAge: number    = firstScenarioParams.cppStartAge    ?? 65;
-  const oasStartAge: number    = firstScenarioParams.oasStartAge    ?? 65;
-  const lifeExpectancy: number = firstScenarioParams.lifeExpectancy ?? 90;
-
-  // ── Live base-case projection ─────────────────────────────────────────────
-  const ENGINE_EXCLUDED = useMemo(() => new Set(['CPP', 'OAS']), []);
-
-  const projPayload = useMemo(() => {
-    if (!hh || !primaryMember) return null;
-    const p = firstScenarioParams;
-    return {
-      currentAge,
-      endAge: lifeExpectancy,
-      province: primaryMember.province ?? 'ON',
-      employmentIncome: 0,
-      incomeSources: (hh.members ?? []).flatMap(m =>
-        (m.incomeSources ?? [])
-          .filter(src => !ENGINE_EXCLUDED.has(src.type))
-          .map(src => ({ type: src.type, annualAmount: src.annualAmount, startAge: src.startAge, endAge: src.endAge, indexToInflation: true })),
-      ),
-      retirementAge,
-      annualExpenses: hh.annualExpenses ?? 60_000,
-      liabilities: toLiabilityEntries((hh as any).liabilities),
-      ...buildMemberPayload(hh.members ?? [], primaryMember?.id),
-      inflationRate:       p.inflationRate       ?? 0.02,
-      nominalReturnRate:   p.expectedReturnRate  ?? 0.06,
-      cppStartAge,
-      oasStartAge,
-      rrspBalance:    rrspTotal,
-      tfsaBalance:    tfsaTotal,
-      nonRegBalance:  nonRegTotal,
-      cashBalance:    cashTotal,
-      rrspContribution: bucketAccounts(accounts).contributions.rrsp,
-      tfsaContribution: bucketAccounts(accounts).contributions.tfsa,
-      rrifConversionAge: p.rrifStartAge ?? 71,
-      investSurplus: p.investSurplus ?? false,
-    };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hh?.id, currentAge, retirementAge, rrspTotal, tfsaTotal, nonRegTotal, cashTotal]);
-
-  const { data: projData, isLoading: projLoading } = useQuery<any[]>({
-    queryKey: ['dash-projection', hh?.id],
-    queryFn: async () => {
-      const raw: any = await apiFetch('/projections/cash-flow', { method: 'POST', body: JSON.stringify(projPayload) });
-      return Array.isArray(raw) ? raw : (raw.years ?? raw.data ?? []);
-    },
-    enabled: !!projPayload && totalPortfolio > 0,
-    staleTime: 5 * 60 * 1000,
-    retry: false,
-  });
+  const primaryMember = hh?.members?.find((m) => m.id === plan?.primaryMemberId) ?? primaryMemberOf(hh?.members ?? []);
+  const currentAge = plan?.input.currentAge ?? (primaryMember?.dateOfBirth ? ageOn(primaryMember.dateOfBirth) : 45);
+  const retirementAge: number  = plan?.input.retirementAge ?? firstScenarioParams.retirementAge  ?? 65;
+  const cppStartAge: number    = plan?.input.cppStartAge   ?? firstScenarioParams.cppStartAge    ?? 65;
+  const oasStartAge: number    = plan?.input.oasStartAge   ?? firstScenarioParams.oasStartAge    ?? 65;
+  const lifeExpectancy: number = plan?.input.endAge        ?? firstScenarioParams.lifeExpectancy ?? 90;
+  const yearsToRetire = Math.max(0, retirementAge - currentAge);
+  const retirementYear = new Date().getFullYear() + yearsToRetire;
 
   const { data: expenseItems } = useQuery<{ annualAmount: number }[]>({
     queryKey: ['expenses', hh?.id],
@@ -1103,9 +1055,9 @@ export function DashboardPage() {
 
   const { data: readinessData, isLoading: readinessLoading } = useQuery<any>({
     queryKey: ['readiness-score', hh?.id],
-    queryFn: () => apiFetch('/projections/readiness-score', { method: 'POST', body: JSON.stringify(projPayload) }),
-    enabled: !!projPayload && totalPortfolio > 0,
-    staleTime: 5 * 60 * 1000,
+    queryFn: () => apiFetch(`/projections/household/${hh!.id}/readiness-score`, { method: 'POST', body: JSON.stringify({ seed: 42 }) }),
+    enabled: hasPlan,
+    staleTime: 0,
     retry: false,
   });
 
@@ -1114,16 +1066,12 @@ export function DashboardPage() {
     [projData],
   );
 
-  const depletionAge = useMemo(() => {
-    if (!projData?.length) return null;
-    const hit = projData.find((y: any) => ((y.totalNetWorth ?? y.netWorth ?? 0) as number) <= 0);
-    return hit ? (hit.age as number) : null;
-  }, [projData]);
+  const depletionAge = useMemo(() => (plan ? shortfallAgeOf(plan.years) : null), [plan]);
 
   const nwAtRetirement = useMemo(() => {
     if (!projData?.length) return null;
     const row = projData.find((y: any) => y.age === retirementAge);
-    return row ? Math.max(0, (row.totalNetWorth ?? row.netWorth ?? 0) as number) : null;
+    return row ? row.totalNetWorth : null;
   }, [projData, retirementAge]);
 
   const projectedIncomeAtRetirement = useMemo(() => {
@@ -1135,10 +1083,10 @@ export function DashboardPage() {
   const spouseIncome = useMemo(() => {
     if (!hh || hh.members.length < 2) return undefined;
     return hh.members
-      .slice(1)
+      .filter(m => m.id !== primaryMember?.id)
       .flatMap(m => m.incomeSources ?? [])
       .reduce((sum, source) => sum + source.annualAmount, 0);
-  }, [hh]);
+  }, [hh, primaryMember]);
 
   const insightsInput = useMemo<InsightInput | null>(() => {
     if (!hh || !primaryMember) return null;
@@ -1298,8 +1246,8 @@ export function DashboardPage() {
             loading={hhLoading || projLoading}
             value={nwAtRetirement != null ? money(nwAtRetirement, true) : `${scenarios.length}`}
             subValue={
-              depletionAge         ? `⚠ Depletes at age ${depletionAge}` :
-              nwAtRetirement != null ? `Projected at age ${retirementAge}` :
+              depletionAge         ? `⚠ Runs short at age ${depletionAge}` :
+              nwAtRetirement != null ? `At age ${retirementAge}, in today's dollars` :
               scenarios.length     ? `${scenarios.length} scenario${scenarios.length !== 1 ? 's' : ''} configured` :
               'Create a scenario'
             }
@@ -1436,8 +1384,8 @@ export function DashboardPage() {
               <Box>
                 <Typography variant="h6" sx={{ fontWeight: 700 }}>Projected Net Worth</Typography>
                 <Typography variant="caption" color="text.secondary">
-                  Base-case scenario · ages {currentAge}–{lifeExpectancy}
-                  {depletionAge ? ` · ⚠ Depletion at age ${depletionAge}` :
+                  {plan?.scenario?.name ?? 'Your plan'} · ages {currentAge}–{lifeExpectancy} · today's dollars
+                  {depletionAge ? ` · ⚠ Runs short at age ${depletionAge}` :
                    nwAtRetirement ? ` · ${money(nwAtRetirement, true)} at retirement` : ''}
                 </Typography>
               </Box>
@@ -1456,14 +1404,14 @@ export function DashboardPage() {
                     { age: retirementAge, label: 'Retire', color: theme.palette.primary.main },
                     { age: cppStartAge, label: 'CPP', color: '#6C63FF' },
                     { age: oasStartAge, label: 'OAS', color: '#00C49F' },
-                    { age: 71, label: 'RRIF', color: '#FF6B6B' },
+                    { age: plan?.input.rrifConversionAge ?? 71, label: 'RRIF', color: '#FF6B6B' },
                   ]}
                 />
                 {depletionAge && (
                   <Box sx={{ mt: 1, p: 1.25, borderRadius: 1, bgcolor: alpha(theme.palette.error.main, 0.08), display: 'flex', alignItems: 'center', gap: 1 }}>
                     <WarningAmberIcon fontSize="small" color="error" />
                     <Typography variant="caption" color="error.main">
-                      Based on current assumptions, the portfolio depletes at age {depletionAge}. Consider adjusting your scenarios.
+                      From age {depletionAge}, income and savings together no longer cover the plan's spending. Next Moves shows what would help most.
                     </Typography>
                   </Box>
                 )}

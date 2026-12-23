@@ -53,7 +53,8 @@ The computational heart. Implements:
 | `tax/canadian-tax.ts` | Federal + provincial bracket math, CPP/QPP, EI, OAS/GIS clawback, dividend gross-up & credit, capital-gains inclusion rate |
 | `projection/cash-flow.ts` | Year-by-year deterministic cash-flow projection |
 | `simulation/monte-carlo.ts` | Configurable MC simulation (normal, log-normal, historical bootstrap) |
-| `simulation/backtesting.ts` | Replay plan against historical return series |
+| `simulation/plan-simulations.ts` | The household's plan through past markets, spending guardrails, and other spending or stock shares |
+| `optimization/retirement-age.ts` | The household's plan at each retirement age |
 | `accounts/registered.ts` | RRSP, TFSA, RESP, LIRA, LIF contribution/withdrawal rules |
 | `accounts/non-registered.ts` | ACB tracking, capital gains/losses |
 | `spending/flex-spending.ts` | Guyton-Klinger guardrails, variable withdrawal strategies |

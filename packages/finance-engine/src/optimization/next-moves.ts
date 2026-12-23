@@ -15,6 +15,7 @@ import {
   type MemberDescriptor,
 } from '../projection/cash-flow.js';
 import { calculateTotalTax } from '../tax/canadian-tax.js';
+import { isWork, withRetirementAge } from './retirement-age.js';
 import {
   outcomeOf, planYears, withLongerLife, withLowerReturns, type PlanOutcome, type PlanYear,
 } from './plan-outcome.js';
@@ -376,23 +377,11 @@ const KINDS: Record<string, MoveKind> = {
       const until = inRange(value, 19, 75);
       if (!m || until == null || ageOf(m, input) >= until) return null;
       const from = retirementAgeOf(m, input);
-      // The member with no retirement age of their own is the one the plan's age belongs to.
       const pensionWaits = input.memberIncomeSources?.some(
         (src) => src.memberId === m.id && !isWork(src.type) && src.startAge === from,
       );
-      const next = m.retirementAge == null ? { ...input, retirementAge: until } : updateMember(input, m.id, { retirementAge: until });
       return {
-        input: {
-          ...next,
-          memberIncomeSources: input.memberIncomeSources?.map((src) => {
-            if (src.memberId !== m.id) return src;
-            // Pay with an end age at retirement, and a pension that starts then, move with it.
-            if (isWork(src.type) && src.endAge != null && (src.endAge === from || src.endAge === from - 1)) {
-              return { ...src, endAge: src.endAge + (until - from) };
-            }
-            return !isWork(src.type) && src.startAge === from ? { ...src, startAge: until } : src;
-          }),
-        },
+        input: withRetirementAge(input, m.id, until),
         title: `${m.name} works until ${until}`,
         detail: `The plan has ${m.name} retiring at ${from}. Another year brings pay and saving, and one year less to pay for.`,
         ...(pensionWaits
@@ -430,11 +419,6 @@ const KINDS: Record<string, MoveKind> = {
       };
     },
   },
-};
-
-const isWork = (type: string | undefined) => {
-  const name = (type ?? '').trim().toUpperCase().replace(/[\s-]+/g, '_');
-  return name === '' || name === 'EMPLOYMENT' || name === 'SELF_EMPLOYMENT';
 };
 
 /** Whether the plan gives this person pay up to their retirement age. */

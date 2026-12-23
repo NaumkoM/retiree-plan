@@ -26,7 +26,8 @@ const DRAWER_WIDTH = 460;
 
 export function QuickActionsPanel() {
   const theme = useTheme();
-  const { planData, projectionsLoading } = usePlanExport();
+  const [pdfWanted, setPdfWanted] = useState(false);
+  const { planData, projectionsLoading } = usePlanExport(pdfWanted);
   const { csvExport, csvLabel, whatIfAction } = useQuickActions();
   const [aiOpen, setAiOpen] = useState(false);
 
@@ -78,10 +79,22 @@ export function QuickActionsPanel() {
                 <Typography variant="caption" color="text.secondary">PDF…</Typography>
               </Box>
             </Tooltip>
+          ) : hasPdf && !pdfWanted ? (
+            <Tooltip title="Prepare the plan report" placement="top">
+              <Button
+                size="small"
+                variant="text"
+                startIcon={<PictureAsPdfIcon fontSize="small" />}
+                onClick={() => setPdfWanted(true)}
+                sx={{ textTransform: 'none', fontSize: '0.8rem', px: 1.25, py: 0.75, minWidth: 0 }}
+              >
+                PDF
+              </Button>
+            </Tooltip>
           ) : hasPdf ? (
             <PdfDownloadButton
               plan={planData!}
-              label="PDF"
+              label="Save PDF"
               filename={`${planData!.householdName.replace(/\s+/g, '-')}-plan.pdf`}
               compact
             />

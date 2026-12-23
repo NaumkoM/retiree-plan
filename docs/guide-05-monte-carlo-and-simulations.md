@@ -7,8 +7,8 @@ The deterministic projection engine gives a single answer: "if everything plays 
 The simulations module answers: "**How likely is this plan to succeed across a realistic range of market outcomes?**"
 
 **Engine files:**
-- `packages/finance-engine/src/simulation/` — Monte Carlo engine + Guyton-Klinger
-- **API module:** `apps/api/src/simulations/`
+- `packages/finance-engine/src/simulation/` — Monte Carlo, backtest, guardrails and heatmap cells
+- **API module:** `apps/api/src/projections/`
 - **Frontend:** `apps/web/src/pages/SimulationsPage.tsx`
 
 ---
@@ -21,19 +21,14 @@ Monte Carlo runs the cash-flow projection hundreds or thousands of times. Each t
 
 ### How return sequences are generated
 
-The engine uses a **block bootstrap** approach, not a simple normal distribution. Block bootstrap works by:
-1. Loading historical market return data (annual returns for TSX, S&P 500, bonds, and CPI since ~1950)
-2. Sampling **blocks** of consecutive years (typically 3–5 years) from this history
-3. Assembling each trial's return sequence by chaining sampled blocks until the required number of years is covered
-
-Block bootstrap preserves short-term autocorrelation (a crash year tends to be followed by recovery) that a pure random draw would destroy. This gives more realistic sequences of good and bad runs.
+The Monte Carlo tab draws each year's return from a normal distribution with the scenario's expected return and volatility. The Historical Scenarios tab instead samples blocks of consecutive real years, which keeps a crash and its recovery together.
 
 ### Success rate definition
 
-A trial is a "success" if `totalNetWorth > 0` at `endAge`. The success rate is:
+A trial is a "success" if every year of the plan is paid for. The success rate is:
 
 ```
-successRate = (trials where money remains at endAge) / totalTrials × 100%
+successRate = (trials with no short year) / totalTrials × 100%
 ```
 
 A success rate of 90% means 900 of 1,000 simulated futures ended without the household running out of money. Common planning targets:
@@ -58,13 +53,11 @@ The visual intuition: the cone widens over time because uncertainty compounds. N
 
 ### What it does
 
-Historical backtesting takes the actual sequence of market returns and runs the projection through every possible historical starting year. For example, if you have 70 years of data and a 30-year retirement, the backtest runs ~40 overlapping windows: a retiree who started in 1954, one who started in 1955, etc.
-
-This answers: "How would this plan have performed for every retiree in recorded Canadian market history?"
+The backtest runs the household's own plan once for every start year in the stored returns (1970 to 2024). Returns are the plan's own until the retirement age, then the real ones from the start year on, for a mix of 60% stocks and 40% bonds. Years past the end of the record use average returns, and the answer's `dataConstrained` says when that happened. Inflation stays at the scenario's rate.
 
 ### Why it's different from Monte Carlo
 
-Monte Carlo generates synthetic sequences. Backtesting uses actual history. Backtesting is more conservative in some ways (it includes the actual 1929, 1970s oil crisis, 2000 dot-com, 2008 GFC sequences) but limited by the fact we only have ~70 years of data.
+Monte Carlo generates synthetic sequences. Backtesting uses actual history. Backtesting is more conservative in some ways (it includes the real 1974, 2000 and 2008 sequences) but limited by the 55 years of data.
 
 The system presents both because they're complementary:
 - Monte Carlo covers more scenarios (synthesizes beyond historical)
@@ -73,9 +66,8 @@ The system presents both because they're complementary:
 ### Backtesting chart
 
 The backtesting timeline on SimulationsPage shows each historical start year as a bar colored by outcome:
-- **Green:** Plan survived to `endAge`
-- **Yellow:** Plan ran out within 5 years of `endAge`  
-- **Red:** Plan failed early
+- **Green:** Every year was paid for
+- **Red:** A year could not be paid for
 
 ---
 
@@ -83,25 +75,16 @@ The backtesting timeline on SimulationsPage shows each historical start year as 
 
 ### What it does
 
-The base projection uses a fixed inflation-adjusted spending amount. Guyton-Klinger is a **dynamic withdrawal strategy** where the household adjusts spending in response to portfolio performance:
+The base projection spends what the plan says. The guardrails start from what the plan takes from savings each year, after tax, pensions, CPP and OAS, and run it through one made-up series of markets:
 
-- **Prosperity rule:** If the portfolio performs well, the household can take a spending raise (raise cap: +10% per year)
-- **Capital preservation rule:** If the portfolio declines significantly, the household takes a spending cut (cut floor: -10% per year)
-- **Overall guardrails:** Define a maximum "withdrawal rate" (relative to portfolio) above/below which cuts or raises trigger
-
-### When guardrails are based on initial withdrawal rate
-
-Guyton-Klinger is defined in terms of the **initial withdrawal rate**: the first year's withdrawal as a percentage of the starting portfolio. For example:
-- Starting portfolio: $1,000,000
-- Withdrawal rate: 4.5%
-- Initial withdrawal: $45,000/year
-- Guardrails: cut if withdrawal rate rises to 5.5%; raise if it falls to 3.5%
+- **Capital preservation rule:** a withdrawal over 7% of savings is cut by 10%
+- **Prosperity rule:** a withdrawal under 4% rises by 10%, once savings are a fifth above where retirement started
 
 ### Why it increases success rates
 
 A rigid "I will always spend $80,000 inflation-adjusted" plan has a fixed spending trajectory. In bad years, this depletes the portfolio faster, causing a death spiral. Guyton-Klinger introduces spending flexibility: in bad markets, you spend a bit less; in good markets, you spend a bit more. This dramatically improves success rates compared to rigid inflation-adjusted spending.
 
-**Engine location:** `packages/finance-engine/src/simulation/guyton-klinger.ts`
+**Engine location:** `packages/finance-engine/src/simulation/plan-simulations.ts`
 
 ---
 
@@ -112,26 +95,24 @@ Running 1,000 Monte Carlo trials × a 30-year projection = 30,000 engine calls. 
 Key performance decisions:
 - The engine is pure TypeScript with no I/O — no async overhead
 - The projection loop avoids object allocations inside the inner loop
-- Simulations are cached per-scenario (the API caches the last MC result by scenario ID + trial count + seed)
+- The heatmap asks for one cell per request (200 trials), so the server is free in between
 - The simulations API endpoint accepts a numeric `seed` for reproducible results in tests
 
 ---
 
 ## Simulation API Endpoints
 
-```
-POST /simulations/monte-carlo
-  Body: { scenarioId, trials, seed? }
-  Returns: { successRate, percentiles: { p10, p25, p50, p75, p90 }[], trialPaths: number[][]  }
+Every route builds its input from the stored household (ADR 0017). `scenarioId` is optional; without it the first scenario is used.
 
-POST /simulations/backtest
-  Body: { scenarioId }
-  Returns: { windows: { startYear, survived, finalBalance }[] }
-
-POST /simulations/guyton-klinger
-  Body: { scenarioId, initialWithdrawalRate, prosperityCap, cutFloor }
-  Returns: { adjustedWithdrawals: number[], successRate, chartData }
 ```
+POST /projections/household/:id/monte-carlo           { scenarioId, trials, seed? }
+POST /projections/household/:id/backtest              { scenarioId }
+POST /projections/household/:id/guardrails            { scenarioId }
+POST /projections/household/:id/success-with          { scenarioId, equityFraction, spendingShare }
+POST /projections/household/:id/historical-scenarios  { scenarioId, equityAsset, bondAsset, equityFraction, trials }
+```
+
+Monte Carlo answers in future dollars with its `inflationRate`. The others answer in today's dollars.
 
 ---
 
@@ -141,8 +122,8 @@ POST /simulations/guyton-klinger
 2. **Percentile table** — P10, P25, P50, P75, P90 balances at each projected age
 3. **Fan/cone chart** — the D3 spread visualization of all trial outcomes
 4. **Backtesting timeline** — historical window success/failure bars
-5. **Guyton-Klinger comparison** — rigid vs. flexible spending success rate side-by-side
-6. **Key stats chips** — median final balance, probability of leaving $500K+ estate, worst-case depletion age
+5. **Guyton-Klinger** — savings and withdrawals with the guardrails
+6. **Heatmap** — how often the plan is paid for at other levels of spending and shares of stocks
 
 ---
 

@@ -2,8 +2,6 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import {
   runCashFlowProjection,
   runMonteCarloSimulation,
-  runBacktest,
-  runGuytonKlinger,
   calculateEstate,
   calculateLegacyStrategies,
   runHistoricalBootstrapSimulation,
@@ -13,8 +11,6 @@ import {
 import type {
   CashFlowInput,
   MonteCarloInput,
-  BacktestInput,
-  GKInput,
   EstateInput,
   LegacyStrategiesInput,
   HistoricalBootstrapInput,
@@ -59,16 +55,12 @@ export class ProjectionsService {
     };
   }
 
-  async runBacktest(input: Omit<BacktestInput, 'historicalReturns'>) {
-    const historicalReturns = await this.prisma.historicalReturn.findMany({
+  /** Yearly TSX and Canadian bond returns on record. */
+  historicalReturns() {
+    return this.prisma.historicalReturn.findMany({
       where: { asset: { in: ['TSX', 'CA_BOND'] } },
       orderBy: [{ asset: 'asc' }, { year: 'asc' }],
     });
-    return runBacktest({ ...input, historicalReturns } as BacktestInput);
-  }
-
-  runGKSimulation(input: GKInput) {
-    return runGuytonKlinger(input);
   }
 
   runEstateCalculation(input: EstateInput) {
