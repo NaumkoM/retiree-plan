@@ -320,6 +320,24 @@
           "type": "number",
           "minimum": 0
         },
+        "tfsaRoom": {
+          "type": "object",
+          "properties": {
+            "unused": {
+              "type": "number",
+              "minimum": 0
+            },
+            "people": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 20
+            }
+          },
+          "required": [
+            "unused",
+            "people"
+          ]
+        },
         "nonRegContribution": {
           "type": "number",
           "minimum": 0
@@ -936,6 +954,24 @@
         "tfsaContribution": {
           "type": "number",
           "minimum": 0
+        },
+        "tfsaRoom": {
+          "type": "object",
+          "properties": {
+            "unused": {
+              "type": "number",
+              "minimum": 0
+            },
+            "people": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 20
+            }
+          },
+          "required": [
+            "unused",
+            "people"
+          ]
         },
         "nonRegContribution": {
           "type": "number",

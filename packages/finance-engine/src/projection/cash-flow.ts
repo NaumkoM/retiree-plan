@@ -319,6 +319,13 @@ export interface CashFlowInput {
   /** Annual TFSA contribution (pre-retirement), today's dollars; it grows with inflation. */
   tfsaContribution?: number;
   /**
+   * Unused TFSA room at the start, and how many people get a new yearly limit each January.
+   * Contributions stop at the room; the rest is invested in the non-registered account instead,
+   * like `nonRegContribution`. Money withdrawn adds room back the next year.
+   * Left out, contributions are not limited.
+   */
+  tfsaRoom?: { unused: number; people: number };
+  /**
    * Amount invested in the non-registered account each year before retirement,
    * today's dollars; it grows with inflation. It comes out of what is left after
    * tax, spending and the other contributions, so it is never more than that.
@@ -1028,6 +1035,9 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
   // ACB tracking: if no initial ACB provided, assume no embedded gain
   let nonRegAcb = input.nonRegInitialAcb ?? nonReg;
 
+  let tfsaRoom = input.tfsaRoom ? Math.max(0, input.tfsaRoom.unused) : Infinity;
+  let tfsaRoomRestored = 0; // last year's withdrawals
+
   // Flex spending: track previous year's real expense level for clamping
   let prevBaseExpenses: number | null = null;
 
@@ -1122,7 +1132,12 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
       : age < input.retirementAge;
     const isSaving = isWorking && !alone;
     const rrspContribution = isSaving ? (input.rrspContribution ?? 0) * inflationFactor : 0;
-    const tfsaContribution = isSaving ? (input.tfsaContribution ?? 0) * inflationFactor : 0;
+    const plannedTfsa = isSaving ? (input.tfsaContribution ?? 0) * inflationFactor : 0;
+    if (input.tfsaRoom && yearIndex > 0) {
+      tfsaRoom += resolveTfsaAnnualLimit(year, input.inflationRate) * input.tfsaRoom.people + tfsaRoomRestored;
+    }
+    const tfsaContribution = Math.min(plannedTfsa, tfsaRoom);
+    tfsaRoom -= tfsaContribution;
     // The RRIF minimum is set on the balance at the start of the year.
     const rrspOpening = rrsp;
     rrsp += rrspContribution;
@@ -1691,6 +1706,7 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
     nonRegAcb = settled.acbAfter;
 
     tfsa   -= tfsaWithdrawal;
+    tfsaRoomRestored = tfsaWithdrawal;
     cash   -= cashWithdrawal;
     rrsp   -= rrspWithdrawal;
     nonReg -= nonRegWithdrawal;
@@ -1709,7 +1725,10 @@ export function runCashFlowProjection(input: CashFlowInput): ProjectionYear[] {
     // When `investSurplus: true` the surplus is directly invested in non-reg;
     // otherwise the planned non-registered contribution is, as far as it goes.
     const surplusAmount = Math.max(0, netCashFlow);
-    const nonRegContribution = isSaving ? Math.max(0, input.nonRegContribution ?? 0) * inflationFactor : 0;
+    // TFSA money that found no room is invested here too.
+    const nonRegContribution = isSaving
+      ? Math.max(0, input.nonRegContribution ?? 0) * inflationFactor + (plannedTfsa - tfsaContribution)
+      : 0;
     const surplusToNonReg = investSurplus ? surplusAmount : Math.min(surplusAmount, nonRegContribution);
     const surplusToCash   = surplusAmount - surplusToNonReg;
     if (surplusToNonReg > 0) {
