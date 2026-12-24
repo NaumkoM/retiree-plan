@@ -25,6 +25,11 @@ export interface LoanInvestment {
   whenSold?: 'repay-share' | 'keep-loan';
   /** When it is sold for spending: along with other non-registered savings (default), or after every other account. */
   sell?: 'with-savings' | 'last';
+  /**
+   * Where TFSA savings go in a working year once the TFSA room is used up (ADR 0024): into other
+   * non-registered savings (default), or onto the loan until it is gone.
+   */
+  spareSavings?: 'invest' | 'repay-loan';
 }
 
 /** The parts of a debt these rules read. */

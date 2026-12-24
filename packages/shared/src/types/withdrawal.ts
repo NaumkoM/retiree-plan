@@ -20,6 +20,8 @@ export type WithdrawalStrategyId = (typeof WITHDRAWAL_STRATEGY_IDS)[number];
 export const LOAN_PAYOUTS = ['reinvest', 'repay-loan'] as const;
 /** What selling that account for spending does to the loan. */
 export const LOAN_WHEN_SOLD = ['repay-share', 'keep-loan'] as const;
+/** Where TFSA savings go in a working year once the TFSA room is used up (ADR 0024). */
+export const LOAN_SPARE_SAVINGS = ['invest', 'repay-loan'] as const;
 /** When that account is sold for spending. */
 export const LOAN_SELL = ['with-savings', 'last'] as const;
 
