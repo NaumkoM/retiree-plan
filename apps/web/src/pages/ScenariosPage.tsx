@@ -15,7 +15,8 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
 import { useApi } from '../hooks/useApi';
 import { SpendingCurveChart } from '../components/charts/SpendingCurveChart';
-import { PROVINCE_NAMES } from '@retiree-plan/shared';
+import { LoanPlanFields } from '../components/LoanPlanFields';
+import { PROVINCE_NAMES, type Liability, type LoanPlan } from '@retiree-plan/shared';
 
 interface ScenarioParameters {
   retirementAge: number;
@@ -43,6 +44,8 @@ interface ScenarioParameters {
   investSurplus?: boolean;
   /** Withdrawal strategy applied by the projection engine. Default: 'oas-optimized'. */
   withdrawalStrategy?: string;
+  /** How debts are paid down in this scenario, by debt id. */
+  loanPlans?: Record<string, LoanPlan>;
 }
 
 interface Scenario {
@@ -134,6 +137,13 @@ export function ScenariosPage() {
     queryFn: () => apiFetch('/households'),
   });
   const household = households?.[0];
+
+  const { data: debts = [] } = useQuery<Liability[]>({
+    queryKey: ['liabilities', household?.id],
+    queryFn: () => apiFetch(`/liabilities/household/${household!.id}`),
+    enabled: !!household,
+  });
+  const investmentLoans = debts.filter((d) => d.investmentAccountId);
 
   const { data: scenarios, isLoading } = useQuery<Scenario[]>({
     queryKey: ['scenarios', household?.id],
@@ -633,6 +643,22 @@ export function ScenariosPage() {
                   </Select>
                 </FormControl>
               </Grid>
+
+              {/* ── Investment loans ── */}
+              {investmentLoans.length > 0 && (
+                <Grid size={{ xs: 12 }}>
+                  <Divider />
+                  <Typography variant="overline" color="text.secondary" sx={{ mt: 1, display: 'block' }}>
+                    Investment loans
+                  </Typography>
+                </Grid>
+              )}
+              {investmentLoans.map((loan) => (
+                <LoanPlanFields
+                  key={loan.id} loan={loan} plan={params.loanPlans?.[loan.id] ?? {}}
+                  onChange={(plan) => setParam('loanPlans', { ...params.loanPlans, [loan.id]: plan })}
+                />
+              ))}
 
               {/* ── Flexible Spending ── */}
               <Grid size={{ xs: 12 }}>

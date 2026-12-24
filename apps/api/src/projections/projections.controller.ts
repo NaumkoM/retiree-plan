@@ -78,13 +78,14 @@ export class ProjectionsController {
 
   /**
    * The highest income after tax, the same in today's dollars in every retirement year, that lasts
-   * in `chance` of the market trials (ADR 0020).
+   * in `chance` of the market trials (ADR 0020). It includes debt payments; with `debtPayments`
+   * 'on-top' it is what is left after them, which is how to compare `changes.loanPlans` (ADR 0021).
    */
   @Post('household/:householdId/level-income')
   findHouseholdLevelIncome(
     @CurrentUser() user: { id: string },
     @Param('householdId') householdId: string,
-    @Body() body: { scenarioId?: string; changes?: unknown; chance?: unknown; trials?: number } = {},
+    @Body() body: { scenarioId?: string; changes?: unknown; chance?: unknown; trials?: number; debtPayments?: unknown } = {},
   ) {
     return this.householdProjections.levelIncome(householdId, user.id, body ?? {});
   }

@@ -11,6 +11,7 @@ import { CAPITAL_GAINS_INCLUSION_RATE, CPP_RULES, governmentFigures, WITHDRAWAL_
 import {
   incomeSourceEndAge,
   runCashFlowProjection,
+  unborrowedNonReg,
   type CashFlowInput,
   type MemberDescriptor,
 } from '../projection/cash-flow.js';
@@ -201,10 +202,10 @@ function cashReserve(input: CashFlowInput): number {
 
 const spareCash = (input: CashFlowInput) => Math.max(0, (input.cashBalance ?? 0) - cashReserve(input));
 
-/** Tax this year on selling part of the non-registered account, on top of the year's income. */
+/** Tax this year on selling part of the non-registered savings that no loan bought, on top of the year's income. */
 function taxOnSale(input: CashFlowInput, amount: number): number {
-  const cost = input.nonRegInitialAcb ?? input.nonRegBalance;
-  const gain = amount * Math.max(0, 1 - cost / input.nonRegBalance);
+  const { balance, cost } = unborrowedNonReg(input);
+  const gain = amount * Math.max(0, 1 - cost / balance);
   if (gain <= 0) return 0;
   const thisYear = runCashFlowProjection({ ...input, endAge: input.currentAge })[0];
   const index = Math.pow(1 + input.inflationRate, Math.max(0, thisYear.year - governmentFigures().year));
@@ -281,7 +282,9 @@ const KINDS: Record<string, MoveKind> = {
         ...input,
         liabilities: input.liabilities!.map((d, i) => (i === index ? { ...d, payoffAge: input.currentAge } : d)),
       };
-      const available = spareCash(input) + input.nonRegBalance + input.tfsaBalance;
+      // A loan that bought an account is cleared by selling that account.
+      const account = debt.investment;
+      const available = account ? account.value : spareCash(input) + input.nonRegBalance + input.tfsaBalance;
       const short = () => {
         if (available < debt.balance) return true;
         const [before] = runCashFlowProjection({ ...input, endAge: input.currentAge });
@@ -291,10 +294,14 @@ const KINDS: Record<string, MoveKind> = {
       return {
         input: next,
         title: `Pay off ${debt.name ?? 'the debt'} this year`,
-        detail: `Uses ${money(debt.balance)} of cash, non-registered savings and then TFSA money, and ends interest at ${(debt.interestRate * 100).toFixed(2)}%.`,
-        caution: 'Money used to pay a debt is no longer there for an emergency.',
+        detail: `${account
+          ? `Sells ${money(debt.balance)} of the account it bought`
+          : `Uses ${money(debt.balance)} of cash, non-registered savings and then TFSA money`}, and ends interest at ${(debt.interestRate * 100).toFixed(2)}%.`,
+        caution: account
+          ? 'The gain on what is sold is taxed this year, and the interest no longer lowers your tax.'
+          : 'Money used to pay a debt is no longer there for an emergency.',
         ...(short()
-          ? { outOfReach: `It needs ${money(debt.balance)}, more than the savings outside RRSPs can pay after tax and a cash reserve.` }
+          ? { outOfReach: `It needs ${money(debt.balance)}, more than ${account ? 'the account it bought' : 'the savings outside RRSPs'} can pay after tax and a cash reserve.` }
           : {}),
       };
     },
@@ -309,11 +316,13 @@ const KINDS: Record<string, MoveKind> = {
       const room = adults.reduce((sum, m) => sum + Math.max(0, tfsaRoom[m.id] ?? 0), 0) - planned;
       if (value !== 'room' || room <= 0 || input.tfsaBalance !== plan.tfsaBalance) return null;
       const fromCash = Math.min(room, spareCash(input));
-      const fromNonReg = Math.min(room - fromCash, input.nonRegBalance * 0.8);
+      const savings = unborrowedNonReg(input);
+      const fromNonReg = Math.min(room - fromCash, savings.balance * 0.8);
       const amount = fromCash + fromNonReg;
       if (amount < WORTH_DOING) return null;
       const tax = fromNonReg > 0 ? taxOnSale(input, fromNonReg) : 0;
-      const nonRegBalance = Math.max(0, input.nonRegBalance - fromNonReg - tax);
+      const sold = Math.min(savings.balance, fromNonReg + tax);
+      const nonRegBalance = input.nonRegBalance - sold;
       const cost = input.nonRegInitialAcb ?? input.nonRegBalance;
       const sources = [
         ...(fromCash >= 1 ? [`${money(fromCash)} of spare cash`] : []),
@@ -328,7 +337,7 @@ const KINDS: Record<string, MoveKind> = {
             ? { tfsaRoom: { ...input.tfsaRoom, unused: Math.max(0, input.tfsaRoom.unused - amount) } }
             : {}),
           nonRegBalance,
-          ...(input.nonRegBalance > 0 ? { nonRegInitialAcb: cost * (nonRegBalance / input.nonRegBalance) } : {}),
+          ...(savings.balance > 0 ? { nonRegInitialAcb: cost - savings.cost * (sold / savings.balance) } : {}),
         },
         title: `Move ${money(amount)} into TFSAs`,
         detail: `Uses ${sources} to fill unused room${tax >= 1 ? `, after about ${money(tax)} of tax on the gain` : ''}.`,

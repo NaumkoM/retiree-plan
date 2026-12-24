@@ -19,6 +19,10 @@ function makePrisma() {
       findFirst: vi.fn(async ({ where }: any) =>
         members.find((m) => m.id === where.id && m.householdId === where.householdId) ?? null),
     },
+    account: {
+      findFirst: vi.fn(async ({ where }: any) =>
+        [{ id: 'margin', type: 'NON_REG' }, { id: 'rrsp', type: 'RRSP' }].find((a) => a.id === where.id && where.householdId === 'hh-1') ?? null),
+    },
     liability: {
       findMany: vi.fn(async ({ where }: any) => liabilities.filter((l) => l.householdId === where.householdId)),
       findFirst: vi.fn(async ({ where }: any) => {
@@ -70,6 +74,14 @@ describe('LiabilitiesService', () => {
     const data = prisma.liability.create.mock.calls[0][0].data;
     expect(data.id).toBeUndefined();
     expect(data.createdAt).toBeUndefined();
+  });
+
+  it('links a debt only to a non-registered account of the household', async () => {
+    await expect(svc.update('l-1', { investmentAccountId: 'margin' }, OWNER)).resolves.toMatchObject({ investmentAccountId: 'margin' });
+    await expect(svc.update('l-1', { investmentAccountId: null }, OWNER)).resolves.toMatchObject({ investmentAccountId: null });
+    for (const wrong of ['rrsp', 'someone-elses']) {
+      await expect(svc.update('l-1', { investmentAccountId: wrong }, OWNER)).rejects.toBeInstanceOf(BadRequestException);
+    }
   });
 
   it('rejects bad values', async () => {

@@ -907,7 +907,7 @@ export function AccountsPage() {
         </Card>
       )}
 
-      {household && <DebtsSection householdId={household.id} members={household.members} />}
+      {household && <DebtsSection householdId={household.id} members={household.members} accounts={accounts} />}
 
       {/* Contribution Room Tracker */}
       {household && accounts && accounts.length > 0 && (

@@ -189,6 +189,26 @@ describe('HouseholdProjectionService', () => {
     }
   });
 
+  it('tries ways of paying down a loan that bought an account, and refuses ones that fit no debt', async () => {
+    const account = { id: 'margin', name: 'Margin', type: 'NON_REG', balance: 300_000, costBasis: 200_000, annualInvestmentIncome: 6_000, taxAttributionHistory: [] };
+    const loan = { id: 'loan', name: 'Loan', balance: 150_000, interestRate: 0.05, interestDeductible: true, investmentAccountId: 'margin' };
+    const found = { ...household, accounts: [...household.accounts, account], liabilities: [{ id: 'mortgage', ...household.liabilities[0] }, loan] };
+    const changes = { loanPlans: { loan: { payouts: 'repay-loan', sell: 'last' } } };
+    const stored = await service(found).cashFlow('h1', 'u1');
+    const tried = await service(found).cashFlow('h1', 'u1', { changes });
+    expect(tried.years[1].investmentLoanBalance).toBeLessThan(stored.years[1].investmentLoanBalance!);
+
+    const ask = { changes, trials: 100 };
+    const included = await service(found).levelIncome('h1', 'u1', ask);
+    const onTop = await service(found).levelIncome('h1', 'u1', { ...ask, debtPayments: 'on-top' });
+    expect(onTop.perYear!).toBeLessThan(included.perYear!);
+
+    for (const loanPlans of [{ gone: { payoffAge: 60 } }, { mortgage: { sell: 'last' } }, { loan: { sell: 'never' } }]) {
+      await expect(service(found).cashFlow('h1', 'u1', { changes: { loanPlans } })).rejects.toBeInstanceOf(BadRequestException);
+    }
+    await expect(service(found).levelIncome('h1', 'u1', { debtPayments: 'maybe' })).rejects.toBeInstanceOf(BadRequestException);
+  });
+
   it('counts ages on the member the household chose', async () => {
     const chosen = service({ ...household, primaryMemberId: 'm2' });
     const { primaryMemberId, input } = await chosen.cashFlow('h1', 'u1');

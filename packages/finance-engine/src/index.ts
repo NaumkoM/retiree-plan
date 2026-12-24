@@ -3,6 +3,7 @@ export * from './tax/canadian-tax.js';
 export * from './tax/provincial-figures.js';
 export * from './tax/payroll.js';
 export * from './projection/cash-flow.js';
+export * from './projection/investment-loan.js';
 export * from './simulation/monte-carlo.js';
 export * from './simulation/plan-simulations.js';
 export * from './simulation/historical-bootstrap.js';

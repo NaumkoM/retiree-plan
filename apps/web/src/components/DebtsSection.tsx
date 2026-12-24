@@ -8,7 +8,7 @@ import AddIcon from '@mui/icons-material/Add';
 import EditIcon from '@mui/icons-material/Edit';
 import DeleteIcon from '@mui/icons-material/Delete';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { Liability } from '@retiree-plan/shared';
+import { engineBucketOf, type Liability } from '@retiree-plan/shared';
 import { useApi } from '../hooks/useApi';
 
 export const LIABILITY_TYPES = [
@@ -22,10 +22,12 @@ export const LIABILITY_TYPES = [
 ];
 
 interface Member { id: string; name: string }
+interface Account { id: string; name: string; type: string }
 
 interface Props {
   householdId: string;
   members?: Member[];
+  accounts?: Account[];
 }
 
 const emptyForm = {
@@ -37,12 +39,14 @@ const emptyForm = {
   payoffAge: '',
   interestDeductible: false,
   memberId: '',
+  investmentAccountId: '',
 };
 
 const money = (n: number) => `$${n.toLocaleString('en-CA', { maximumFractionDigits: 0 })}`;
 
 /** Debts the household owes. The projection pays them down and counts them against net worth. */
-export function DebtsSection({ householdId, members = [] }: Props) {
+export function DebtsSection({ householdId, members = [], accounts = [] }: Props) {
+  const investable = accounts.filter((a) => engineBucketOf(a.type) === 'nonReg');
   const { apiFetch } = useApi();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -92,6 +96,7 @@ export function DebtsSection({ householdId, members = [] }: Props) {
         payoffAge: debt.payoffAge != null ? String(debt.payoffAge) : '',
         interestDeductible: debt.interestDeductible,
         memberId: debt.memberId ?? '',
+        investmentAccountId: debt.investmentAccountId ?? '',
       });
     } else {
       setEditing(null);
@@ -113,6 +118,7 @@ export function DebtsSection({ householdId, members = [] }: Props) {
       payoffAge: form.payoffAge === '' ? null : Math.round(Number(form.payoffAge)),
       interestDeductible: form.interestDeductible,
       memberId: form.memberId || null,
+      investmentAccountId: form.investmentAccountId || null,
     });
   };
 
@@ -180,6 +186,11 @@ export function DebtsSection({ householdId, members = [] }: Props) {
                           ? <>Payments: <strong>{money(debt.annualPayment)}/yr</strong></>
                           : <>Interest-only: <strong>{money(debt.balance * debt.interestRate)}/yr</strong></>}
                       </Typography>
+                      {accounts.some((a) => a.id === debt.investmentAccountId) && (
+                        <Typography variant="body2">
+                          Borrowed to buy <strong>{accounts.find((a) => a.id === debt.investmentAccountId)!.name}</strong>
+                        </Typography>
+                      )}
                       {debt.payoffAge != null && (
                         <Typography variant="body2">Repaid in full at age <strong>{debt.payoffAge}</strong></Typography>
                       )}
@@ -232,6 +243,19 @@ export function DebtsSection({ householdId, members = [] }: Props) {
             >
               <MenuItem value="">Split evenly</MenuItem>
               {members.map((m) => <MenuItem key={m.id} value={m.id}>{m.name}</MenuItem>)}
+            </TextField>
+          )}
+          {(investable.length > 0 || form.investmentAccountId) && (
+            <TextField
+              select label="Account it was borrowed to buy" value={form.investmentAccountId}
+              helperText="Optional. Scenarios can then pay the loan down from this account"
+              onChange={(e) => setForm({ ...form, investmentAccountId: e.target.value })}
+            >
+              <MenuItem value="">None</MenuItem>
+              {form.investmentAccountId && !investable.some((a) => a.id === form.investmentAccountId) && (
+                <MenuItem value={form.investmentAccountId}>An account that is no longer here</MenuItem>
+              )}
+              {investable.map((a) => <MenuItem key={a.id} value={a.id}>{a.name}</MenuItem>)}
             </TextField>
           )}
         </DialogContent>

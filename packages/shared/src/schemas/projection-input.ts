@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { PROVINCES } from '../constants/canada.js';
-import { ACCOUNT_BUCKETS, WITHDRAWAL_STRATEGY_IDS } from '../types/withdrawal.js';
+import { ACCOUNT_BUCKETS, LOAN_PAYOUTS, LOAN_SELL, LOAN_WHEN_SOLD, WITHDRAWAL_STRATEGY_IDS } from '../types/withdrawal.js';
 
 /**
  * The projection engine's input, as one checked contract (ADR 0007).
@@ -37,6 +37,15 @@ export const expenseEntrySchema = z.object({
   indexToInflation: z.boolean().optional(),
 });
 
+export const loanInvestmentSchema = z.object({
+  value: nonNegative,
+  costBasis: nonNegative.optional(),
+  incomeYield: share.optional(),
+  payouts: z.enum(LOAN_PAYOUTS).optional(),
+  whenSold: z.enum(LOAN_WHEN_SOLD).optional(),
+  sell: z.enum(LOAN_SELL).optional(),
+});
+
 export const liabilityEntrySchema = z.object({
   name: z.string().optional(),
   balance: nonNegative,
@@ -45,6 +54,7 @@ export const liabilityEntrySchema = z.object({
   payoffAge: age.optional(),
   interestDeductible: z.boolean().optional(),
   memberId: z.string().optional(),
+  investment: loanInvestmentSchema.optional(),
 });
 
 export const memberDescriptorSchema = z.object({
