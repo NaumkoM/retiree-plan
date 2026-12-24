@@ -16,7 +16,8 @@ import { useNavigate } from 'react-router';
 import { useApi } from '../hooks/useApi';
 import { SpendingCurveChart } from '../components/charts/SpendingCurveChart';
 import { LoanPlanFields } from '../components/LoanPlanFields';
-import { PROVINCE_NAMES, type Liability, type LoanPlan } from '@retiree-plan/shared';
+import { SpendingRulesFields } from '../components/SpendingRulesFields';
+import { PROVINCE_NAMES, type Liability, type LoanPlan, SpendingRulesPlan } from '@retiree-plan/shared';
 
 interface ScenarioParameters {
   retirementAge: number;
@@ -46,6 +47,8 @@ interface ScenarioParameters {
   withdrawalStrategy?: string;
   /** How debts are paid down in this scenario, by debt id. */
   loanPlans?: Record<string, LoanPlan>;
+  /** When this scenario spends less in retirement. */
+  spendingRules?: SpendingRulesPlan | null;
 }
 
 interface Scenario {
@@ -660,12 +663,21 @@ export function ScenariosPage() {
                 />
               ))}
 
+              {/* ── Spending that gives way ── */}
+              <Grid size={{ xs: 12 }}>
+                <Divider />
+                <Typography variant="overline" color="text.secondary" sx={{ mt: 1, display: 'block' }}>
+                  Spending Less in Retirement
+                </Typography>
+              </Grid>
+              <SpendingRulesFields rules={params.spendingRules ?? {}} onChange={(rules) => setParam('spendingRules', rules)} />
+
               {/* ── Flexible Spending ── */}
               <Grid size={{ xs: 12 }}>
                 <Divider />
                 <Typography variant="overline" color="text.secondary" sx={{ mt: 1, display: 'block' }}>
                   Flexible Spending Guardrails
-                  <Tooltip title="When enabled, annual expenses automatically flex up or down within the floor/ceiling band based on portfolio performance. Modelled after the Guyton-Klinger decision rules.">
+                  <Tooltip title="Limits how much planned spending can change from one retirement year to the next. It does not react to how investments do: use Spending Less in Retirement for that.">
                     <span style={{ marginLeft: 6, cursor: 'help', fontSize: 14, color: '#888' }}>ⓘ</span>
                   </Tooltip>
                 </Typography>

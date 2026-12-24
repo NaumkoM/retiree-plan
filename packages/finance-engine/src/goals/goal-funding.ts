@@ -124,8 +124,9 @@ const rank = (goal: PlannedGoal) => (goal.priority === 'essential' ? 0 : 1);
 
 /** Pays for goals in order: essential first, then the soonest, then as given. */
 export function fundGoals(plan: CashFlowInput, goals: readonly PlannedGoal[]): GoalFundingResult {
-  // Flexible spending would smooth a one-time cost away instead of paying for it.
-  let on: Commitments = { input: { ...plan, flexSpendingEnabled: false }, legacy: 0 };
+  // Flexible spending would smooth a one-time cost away instead of paying for it, and spending rules
+  // (ADR 0022) would cut it. Goals are asked of the plan at its full spending.
+  let on: Commitments = { input: { ...plan, flexSpendingEnabled: false, spendingRules: undefined }, legacy: 0 };
   const leftWith = ({ input }: Commitments) => outcomeOf(input, runCashFlowProjection(input)).afterTaxEstate;
   const planRunsShortAt = outcomeOf(on.input, runCashFlowProjection(on.input)).firstShortfallAge;
 

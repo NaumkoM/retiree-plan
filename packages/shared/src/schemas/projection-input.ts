@@ -147,6 +147,10 @@ const cashFlowInputObject = z.object({
   flexSpendingEnabled: z.boolean().optional(),
   flexSpendingFloor: nonNegative.optional(),
   flexSpendingCeiling: nonNegative.optional(),
+  spendingRules: z.object({
+    badMarkets: z.object({ cut: share, below: share }).optional(),
+    later: z.object({ cut: share, fromAge: age }).optional(),
+  }).optional(),
   liabilities: z.array(liabilityEntrySchema).optional(),
   survivorCase: survivorCaseSchema.optional(),
   properties: z.array(propertyEntrySchema).optional(),
