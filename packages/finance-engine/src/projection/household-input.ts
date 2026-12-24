@@ -106,7 +106,7 @@ export function toLiabilityEntries(
   if (!list.length) return undefined;
   const taken = new Set<string>();
   return list.map((l) => {
-    const { payouts, whenSold, sell, ...payment }: LoanPlan = options.loanPlans?.[l.id] ?? {};
+    const { payouts, whenSold, sell, spareSavings, ...payment }: LoanPlan = options.loanPlans?.[l.id] ?? {};
     const { annualPayment, payoffAge } = { annualPayment: l.annualPayment, payoffAge: l.payoffAge, ...payment };
     const account = options.accounts?.find((a) => a.id != null && a.id === l.investmentAccountId && !taken.has(a.id));
     if (account) taken.add(account.id!);
@@ -127,6 +127,7 @@ export function toLiabilityEntries(
               ...(payouts ? { payouts } : {}),
               ...(whenSold ? { whenSold } : {}),
               ...(sell ? { sell } : {}),
+              ...(spareSavings ? { spareSavings } : {}),
             },
           }
         : {}),

@@ -1934,12 +1934,24 @@ export function prepareProjection(input: CashFlowInput): PreparedProjection {
       // When `investSurplus: true` the surplus is directly invested in non-reg;
       // otherwise the planned non-registered contribution is, as far as it goes.
       const surplusAmount = Math.max(0, netCashFlow);
-      // TFSA money that found no room is invested here too.
-      const nonRegContribution = isSaving
-        ? Math.max(0, input.nonRegContribution ?? 0) * inflationFactor + (plannedTfsa - tfsaContribution)
-        : 0;
-      const surplusToNonReg = investSurplus ? surplusAmount : Math.min(surplusAmount, nonRegContribution);
-      const surplusToCash   = surplusAmount - surplusToNonReg;
+      // TFSA money that found no room is invested here too, or repays a loan that asks for it.
+      const plannedNonReg = isSaving ? Math.max(0, input.nonRegContribution ?? 0) * inflationFactor : 0;
+      const spareTfsa = isSaving ? plannedTfsa - tfsaContribution : 0;
+      let loanRepaidFromSavings = 0;
+      loans.forEach((loan, i) => {
+        if (loan.investment.spareSavings !== 'repay-loan') return;
+        const left = Math.min(surplusAmount - plannedNonReg, spareTfsa) - loanRepaidFromSavings;
+        const repaid = Math.min(Math.max(0, left), loanStates[i].owed);
+        loanStates[i] = { ...loanStates[i], owed: loanStates[i].owed - repaid };
+        loanRepaidFromSavings += repaid;
+      });
+      loanOwed -= loanRepaidFromSavings;
+      liabilityBalance -= loanRepaidFromSavings;
+      const surplusKept = surplusAmount - loanRepaidFromSavings;
+      const surplusToNonReg = investSurplus
+        ? surplusKept
+        : Math.min(surplusKept, plannedNonReg + spareTfsa - loanRepaidFromSavings);
+      const surplusToCash   = surplusKept - surplusToNonReg;
       if (surplusToNonReg > 0) {
         nonRegAcb += surplusToNonReg; // new money enters non-reg at cost basis
         nonReg    += surplusToNonReg;
@@ -2014,6 +2026,7 @@ export function prepareProjection(input: CashFlowInput): PreparedProjection {
               investmentLoanAccount: round(loanAccountValue),
               loanRepaidFromPayouts: round(loanRepaidFromPayouts),
               loanRepaidFromSales: round(loanRepaidFromSales),
+              loanRepaidFromSavings: round(loanRepaidFromSavings),
             }
           : {}),
         withdrawalStrategy: strategy,

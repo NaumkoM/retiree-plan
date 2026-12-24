@@ -236,6 +236,8 @@ export interface ProjectionYear {
   loanRepaidFromPayouts?: number;
   /** Repaid on those loans by selling. `nonRegWithdrawal` counts only what was left to spend. */
   loanRepaidFromSales?: number;
+  /** Repaid on those loans from pay, with savings that no longer fit the TFSA (ADR 0024). Not part of `debtPayments` or `surplusToNonReg`. */
+  loanRepaidFromSavings?: number;
   /** Withdrawal strategy id in effect this year. */
   withdrawalStrategy?: string;
   /** Per-member income/withdrawal/tax breakdown for this year. */

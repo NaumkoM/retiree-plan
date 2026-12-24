@@ -55,6 +55,17 @@ export function LoanPlanFields({ loan, plan, onChange }: Props) {
           <MenuItem value="last">Last, after every other account</MenuItem>
         </TextField>
       </Grid>
+      <Grid size={{ xs: 12, sm: 6 }}>
+        <TextField
+          select fullWidth label="TFSA savings once the room is used up"
+          value={plan.spareSavings ?? 'invest'}
+          helperText="In working years, as far as pay covers them"
+          onChange={(e) => onChange({ ...plan, spareSavings: e.target.value as LoanPlan['spareSavings'] })}
+        >
+          <MenuItem value="invest">Go into a non-registered account</MenuItem>
+          <MenuItem value="repay-loan">Pay down the loan</MenuItem>
+        </TextField>
+      </Grid>
       <Grid size={{ xs: 12, sm: 3 }}>
         <TextField label="Clear the loan at age" helperText="Empty: no set age" {...amount('payoffAge')} />
       </Grid>

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { WITHDRAWAL_STRATEGY_IDS, ACCOUNT_BUCKETS, LOAN_PAYOUTS, LOAN_SELL, LOAN_WHEN_SOLD } from '../types/withdrawal.js';
+import { WITHDRAWAL_STRATEGY_IDS, ACCOUNT_BUCKETS, LOAN_PAYOUTS, LOAN_SELL, LOAN_SPARE_SAVINGS, LOAN_WHEN_SOLD } from '../types/withdrawal.js';
 import { PROVINCES } from '../constants/canada.js';
 
 /** A single glide-path step: at `age`, switch the portfolio return rate to `returnRate`. */
@@ -35,12 +35,13 @@ const benefitStartsSchema = z.object({
 
 /**
  * How a scenario pays one debt down (ADR 0021). An unset field keeps what the debt records. The
- * first three need a debt linked to the account it bought.
+ * first four need a debt linked to the account it bought.
  */
 const loanPlanSchema = z.object({
   payouts: z.enum(LOAN_PAYOUTS).optional(),
   whenSold: z.enum(LOAN_WHEN_SOLD).optional(),
   sell: z.enum(LOAN_SELL).optional(),
+  spareSavings: z.enum(LOAN_SPARE_SAVINGS).optional(),
   /** Age of the primary member when the rest is repaid. Null: never. */
   payoffAge: z.number().int().min(18).max(120).nullable().optional(),
   /** Yearly payment, interest included. Null: interest only. */

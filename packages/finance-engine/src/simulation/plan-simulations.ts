@@ -166,7 +166,7 @@ export function guardrailsOnPlan(plan: CashFlowInput, options: { stdDevReturn?: 
   const years = projection.slice(start).map((y, i): GuardrailYear => {
     // What leaves savings this year; below zero when more comes in than goes out.
     const taken = y.rrspWithdrawal + y.tfsaWithdrawal + y.nonRegWithdrawal + (y.cashWithdrawal ?? 0)
-      - (y.surplusToNonReg ?? 0) - (y.surplusToCash ?? 0) - (y.propertySaleProceeds ?? 0);
+      - (y.surplusToNonReg ?? 0) - (y.surplusToCash ?? 0) - (y.loanRepaidFromSavings ?? 0) - (y.propertySaleProceeds ?? 0);
     const growth = planned > 0 ? (savingsOf(y) + taken - planned) / planned : 0;
     const invested = planned > 0 ? 1 - plannedCash / planned : 0;
     planned = savingsOf(y);

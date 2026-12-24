@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { PROVINCES } from '../constants/canada.js';
-import { ACCOUNT_BUCKETS, LOAN_PAYOUTS, LOAN_SELL, LOAN_WHEN_SOLD, WITHDRAWAL_STRATEGY_IDS } from '../types/withdrawal.js';
+import { ACCOUNT_BUCKETS, LOAN_PAYOUTS, LOAN_SELL, LOAN_SPARE_SAVINGS, LOAN_WHEN_SOLD, WITHDRAWAL_STRATEGY_IDS } from '../types/withdrawal.js';
 
 /**
  * The projection engine's input, as one checked contract (ADR 0007).
@@ -44,6 +44,7 @@ export const loanInvestmentSchema = z.object({
   payouts: z.enum(LOAN_PAYOUTS).optional(),
   whenSold: z.enum(LOAN_WHEN_SOLD).optional(),
   sell: z.enum(LOAN_SELL).optional(),
+  spareSavings: z.enum(LOAN_SPARE_SAVINGS).optional(),
 });
 
 export const liabilityEntrySchema = z.object({

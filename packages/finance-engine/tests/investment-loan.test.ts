@@ -130,9 +130,9 @@ describe('a plan with an investment loan', () => {
     const linkedYears = runCashFlowProjection(plan(loan, covered));
     const plainYears = runCashFlowProjection(plan(unlinked, covered));
     linkedYears.forEach((year, i) => {
-      const { investmentLoanBalance, investmentLoanAccount, loanRepaidFromPayouts, loanRepaidFromSales, ...rest } = year;
+      const { investmentLoanBalance, investmentLoanAccount, loanRepaidFromPayouts, loanRepaidFromSales, loanRepaidFromSavings, ...rest } = year;
       expect(rest).toEqual(plainYears[i]);
-      expect([investmentLoanBalance, loanRepaidFromPayouts, loanRepaidFromSales]).toEqual([200_000, 0, 0]);
+      expect([investmentLoanBalance, loanRepaidFromPayouts, loanRepaidFromSales, loanRepaidFromSavings]).toEqual([200_000, 0, 0, 0]);
       expect(investmentLoanAccount).toBeGreaterThan(400_000);
     });
   });
@@ -214,6 +214,52 @@ describe('a plan with an investment loan', () => {
   });
 });
 
+describe('savings that no longer fit the TFSA', () => {
+  /** Working until 60, putting 30,000 a year into TFSAs with room for one full year and part of the next. */
+  const working = (spareSavings: LoanInvestment['spareSavings'], rest: Partial<CashFlowInput> = {}) => plan(
+    loanFor({ spareSavings }),
+    {
+      currentAge: 50, employmentIncome: 150_000, annualExpenses: 40_000, inflationRate: 0,
+      tfsaContribution: 30_000, tfsaRoom: { unused: 40_000, people: 1 }, nonRegContribution: 5_000, ...rest,
+    },
+  );
+
+  it('goes onto the loan, and into other savings once it is gone', () => {
+    const invested = runCashFlowProjection(working('invest'));
+    expect(runCashFlowProjection(working(undefined))).toEqual(invested);
+    const years = runCashFlowProjection(working('repay-loan'));
+    expect(years[0]).toMatchObject({ tfsaContributionYear: 30_000, loanRepaidFromSavings: 0, surplusToNonReg: 5_000 });
+    for (const { before, year } of pairs(years).filter(({ year }) => year.age < 60)) {
+      const spare = 30_000 - year.tfsaContributionYear!;
+      expect(spare).toBeGreaterThan(0);
+      expect(year.loanRepaidFromSavings).toBeCloseTo(Math.min(spare, before.investmentLoanBalance!), 1);
+      expect(year.surplusToNonReg! + year.loanRepaidFromSavings!).toBeCloseTo(5_000 + spare, 1);
+      expect(before.investmentLoanBalance! - year.investmentLoanBalance!).toBeCloseTo(year.loanRepaidFromSavings!, 1);
+      expect(year.liabilityBalance).toBeCloseTo(year.investmentLoanBalance!, 1);
+    }
+    // The same money was saved either way in the first year any of it was spare.
+    expect(years[1].totalNetWorth).toBeCloseTo(invested[1].totalNetWorth, 1);
+    expect(years[2].debtInterest!).toBeLessThan(invested[2].debtInterest!);
+    expect(years.filter((y) => y.age >= 60).every((y) => y.loanRepaidFromSavings === 0)).toBe(true);
+
+    const small = runCashFlowProjection({ ...working('repay-loan'), liabilities: [loanFor({ spareSavings: 'repay-loan' }, { balance: 30_000 })] });
+    const last = small.find((y) => y.investmentLoanBalance === 0)!;
+    expect(last.surplusToNonReg! + last.loanRepaidFromSavings!).toBeCloseTo(35_000 - last.tfsaContributionYear!, 1);
+    expect(small[small.indexOf(last) + 1].loanRepaidFromSavings).toBe(0);
+  });
+
+  it('repays only what is left of pay, after the other planned savings', () => {
+    const years = runCashFlowProjection(working('repay-loan', { annualExpenses: 60_000 }));
+    for (const y of years.slice(2, 9)) {
+      const left = y.netIncome - y.expenses;
+      expect(left).toBeGreaterThan(5_000);
+      expect(y.loanRepaidFromSavings).toBeCloseTo(Math.min(left - 5_000, 30_000 - y.tfsaContributionYear!), 1);
+    }
+    const short = runCashFlowProjection(working('repay-loan', { annualExpenses: 110_000 }));
+    expect(short.slice(0, 9).every((y) => y.loanRepaidFromSavings === 0)).toBe(true);
+  });
+});
+
 describe('comparing ways to pay a loan down', () => {
   it('finds what is left after debt payments, so the most interest does not look best', () => {
     const options = { trials: 200, chance: 0.9 };
@@ -269,6 +315,10 @@ describe('from the stored household', () => {
     expect(changed.payoffAge).toBeUndefined();
     expect(changed.investment).toMatchObject({ payouts: 'repay-loan', sell: 'last', whenSold: 'keep-loan' });
     expect(car.annualPayment).toBe(5_000);
+    const spare = planChangesSchema.parse({ loanPlans: { loan: { spareSavings: 'repay-loan' } } });
+    const input = inputFor(withPlanChanges(stored, spare));
+    expect(input.liabilities![0].investment).toMatchObject({ payouts: 'repay-loan', spareSavings: 'repay-loan' });
+    expect(cashFlowInputSchema.safeParse(input).success).toBe(true);
   });
 
   it('uses the allowances a scenario sets for every account', () => {
