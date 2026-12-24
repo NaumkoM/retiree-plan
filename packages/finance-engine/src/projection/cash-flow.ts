@@ -932,10 +932,12 @@ function applyWithdrawalStrategy(inputs: WithdrawalInputs): WithdrawalAmounts {
 
 /**
  * RRSP until benefits, then TFSA (ADR 0020). RRSP money comes out while no income-tested benefit is
- * being paid; TFSA money, which counts as no one's income, once one is.
+ * being paid; TFSA money, which counts as no one's income, once one is. The non-registered account
+ * is last: when money was borrowed to invest in it, a sale spent on living costs that much of the
+ * loan's interest deduction.
  */
-const BEFORE_BENEFITS: AccountBucket[] = ['CASH', 'RRSP', 'NON_REG', 'TFSA'];
-const WITH_BENEFITS: AccountBucket[] = ['CASH', 'TFSA', 'NON_REG', 'RRSP'];
+const BEFORE_BENEFITS: AccountBucket[] = ['CASH', 'RRSP', 'TFSA', 'NON_REG'];
+const WITH_BENEFITS: AccountBucket[] = ['CASH', 'TFSA', 'RRSP', 'NON_REG'];
 
 /** OAS-optimized (default): Cash → RRSP≤threshold → TFSA → Non-Reg → RRSP>threshold */
 function _oasOptimized(sh: number, cash: number, availRrsp: number, tfsa: number, nonReg: number, headroom: number, forced: number): WithdrawalAmounts {

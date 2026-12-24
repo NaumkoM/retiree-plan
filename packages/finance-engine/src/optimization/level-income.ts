@@ -17,6 +17,8 @@ const DEFAULT_CHANCE = 0.95;
 const DEFAULT_TRIALS = 3000;
 /** Asking again about an unchanged plan gives the same answer. */
 const DEFAULT_SEED = 42;
+/** Trials between pauses, a small fraction of a second's work. */
+const BATCH = 50;
 
 export interface LevelIncomeOptions {
   /** Share of the market trials the income has to last in. Default 0.95. */
@@ -48,30 +50,32 @@ export interface LevelIncomeResult {
  * market that pays for one amount pays for every lower one, so each is run only for amounts it
  * hasn't settled yet. `guess` works best a little above the answer.
  */
-function highestAmount(livingOn: (perYear: number) => CashFlowInput, markets: number[][], chance: number, guess: number): number | null {
+function* highestAmount(livingOn: (perYear: number) => CashFlowInput, markets: number[][], chance: number, guess: number): Generator<void, number | null> {
   const allowed = markets.length - Math.ceil(markets.length * chance - 1e-9);
   const lasted = markets.map(() => -1);
   const failed = markets.map(() => Infinity);
-  const works = (perYear: number): boolean => {
+  const works = function* (perYear: number): Generator<void, boolean> {
     const runPlan = prepareProjection(livingOn(perYear));
-    markets.forEach((market, t) => {
-      if (failed[t] <= perYear || lasted[t] >= perYear) return;
-      if (firstShortfallYearIndex(runPlan(market)) === -1) lasted[t] = perYear;
+    let ran = 0;
+    for (let t = 0; t < markets.length; t++) {
+      if (failed[t] <= perYear || lasted[t] >= perYear) continue;
+      if (firstShortfallYearIndex(runPlan(markets[t])) === -1) lasted[t] = perYear;
       else failed[t] = perYear;
-    });
+      if (++ran % BATCH === 0) yield;
+    }
     return failed.filter((amount) => amount <= perYear).length <= allowed;
   };
 
   let low = 0;
   let high = Math.ceil(guess / STEP) * STEP;
-  while (high < HIGHEST && works(high)) {
+  while (high < HIGHEST && (yield* works(high))) {
     low = high;
     high = Math.ceil((high * 1.25) / STEP) * STEP;
   }
-  if (low === 0 && !works(0)) return null;
+  if (low === 0 && !(yield* works(0))) return null;
   while (high - low > STEP) {
     const middle = low + Math.round((high - low) / 2 / STEP) * STEP;
-    if (works(middle)) low = middle;
+    if (yield* works(middle)) low = middle;
     else high = middle;
   }
   return low;
@@ -79,6 +83,14 @@ function highestAmount(livingOn: (perYear: number) => CashFlowInput, markets: nu
 
 /** Finds the highest level retirement income that lasts in `chance` of the market trials. */
 export function findLevelIncome(plan: CashFlowInput, options: LevelIncomeOptions = {}): LevelIncomeResult {
+  const search = levelIncomeSearch(plan, options);
+  let step = search.next();
+  while (!step.done) step = search.next();
+  return step.value;
+}
+
+/** The same search, pausing between batches so that a server can answer someone else meanwhile. */
+export function* levelIncomeSearch(plan: CashFlowInput, options: LevelIncomeOptions = {}): Generator<void, LevelIncomeResult> {
   const chance = options.chance ?? DEFAULT_CHANCE;
   const trials = options.trials ?? DEFAULT_TRIALS;
   const fromAge = Math.max(plan.currentAge, plan.retirementAge);
@@ -92,8 +104,8 @@ export function findLevelIncome(plan: CashFlowInput, options: LevelIncomeOptions
   const answer = { fromAge, chance, trials, plannedPerYear };
 
   // A tenth of the trials says roughly where the answer is, which saves most of the work.
-  const rough = highestAmount(livingOn, markets.slice(0, Math.ceil(trials / 10)), chance, Math.max(STEP, plannedPerYear));
-  const perYear = highestAmount(livingOn, markets, chance, Math.max(STEP, rough ?? 0) * 1.1);
+  const rough = yield* highestAmount(livingOn, markets.slice(0, Math.ceil(trials / 10)), chance, Math.max(STEP, plannedPerYear));
+  const perYear = yield* highestAmount(livingOn, markets, chance, Math.max(STEP, rough ?? 0) * 1.1);
   if (perYear == null) return { ...answer, perYear, years: [], retirementTax: 0, afterTaxEstate: 0 };
 
   const input = livingOn(perYear);

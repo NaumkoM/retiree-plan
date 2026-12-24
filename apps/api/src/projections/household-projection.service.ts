@@ -3,7 +3,7 @@ import {
   backtestPlan,
   buildHouseholdProjection,
   compareRetirementAges,
-  findLevelIncome,
+  levelIncomeSearch,
   findMaxSpending,
   findNextMoves,
   fundGoals,
@@ -182,17 +182,24 @@ export class HouseholdProjectionService {
   ) {
     const chance = within('chance', options.chance ?? 0.95, 0.5, 0.99);
     const built = await this.ask(householdId, userId, options);
+    const search = levelIncomeSearch(built.input, {
+      chance,
+      ...(options.trials != null ? { trials: clampTrials(options.trials) } : {}),
+      stdDevReturn: built.parameters.volatility ?? 0.12,
+    });
+    let step = search.next();
+    while (!step.done) {
+      // This takes seconds, so other requests get their turn in between.
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      step = search.next();
+    }
     return {
       scenario: built.scenario,
       excludedAccounts: built.excludedAccounts,
       primaryMemberId: built.primaryMemberId,
       changes: built.changes,
       withdrawalStrategy: built.input.withdrawalStrategy,
-      ...findLevelIncome(built.input, {
-        chance,
-        ...(options.trials != null ? { trials: clampTrials(options.trials) } : {}),
-        stdDevReturn: built.parameters.volatility ?? 0.12,
-      }),
+      ...step.value,
     };
   }
 

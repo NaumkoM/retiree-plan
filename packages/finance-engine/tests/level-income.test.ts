@@ -92,4 +92,13 @@ describe('rrsp-then-tfsa', () => {
     expect(at(70).tfsaWithdrawal).toBeGreaterThan(0);
     expect(at(70).rrspWithdrawal).toBe(0);
   });
+
+  it('sells the non-registered account only when nothing else is left', () => {
+    const years = runCashFlowProjection({
+      ...plan, withdrawalStrategy: 'rrsp-then-tfsa', rrspBalance: 60_000, tfsaBalance: 60_000, nonRegBalance: 900_000,
+    });
+    const first = years.findIndex((y) => y.age >= plan.retirementAge && y.nonRegWithdrawal > 0);
+    expect(first).toBeGreaterThan(0);
+    expect(years[first].rrspBalance + years[first].tfsaBalance).toBeLessThan(1);
+  });
 });
