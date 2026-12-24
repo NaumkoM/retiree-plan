@@ -3,6 +3,7 @@ import {
   backtestPlan,
   buildHouseholdProjection,
   compareRetirementAges,
+  findLevelIncome,
   findMaxSpending,
   findNextMoves,
   fundGoals,
@@ -170,6 +171,28 @@ export class HouseholdProjectionService {
       scenario: built.scenario,
       excludedAccounts: built.excludedAccounts,
       ...findMaxSpending(built.input, { leaveBehind }),
+    };
+  }
+
+  /** The highest level retirement income that lasts in `chance` of the market trials. */
+  async levelIncome(
+    householdId: string,
+    userId: string,
+    options: HouseholdQuestion & { chance?: unknown; trials?: number } = {},
+  ) {
+    const chance = within('chance', options.chance ?? 0.95, 0.5, 0.99);
+    const built = await this.ask(householdId, userId, options);
+    return {
+      scenario: built.scenario,
+      excludedAccounts: built.excludedAccounts,
+      primaryMemberId: built.primaryMemberId,
+      changes: built.changes,
+      withdrawalStrategy: built.input.withdrawalStrategy,
+      ...findLevelIncome(built.input, {
+        chance,
+        trials: clampTrials(options.trials),
+        stdDevReturn: built.parameters.volatility ?? 0.12,
+      }),
     };
   }
 

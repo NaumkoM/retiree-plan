@@ -175,6 +175,30 @@ describe('HouseholdProjectionService', () => {
     }
   });
 
+  it('finds the level income that lasts, for the scenario and changes asked about', async () => {
+    const plain = await service().levelIncome('h1', 'u1', { scenarioId: 's1', trials: 100 });
+    expect(plain).toMatchObject({ scenario: { id: 's1' }, primaryMemberId: 'm1', fromAge: 62, chance: 0.95, trials: 100, withdrawalStrategy: 'oas-optimized' });
+    expect(plain.perYear).toBeGreaterThan(0);
+    const changes = { withdrawalStrategy: 'rrsp-then-tfsa' };
+    expect(await service().levelIncome('h1', 'u1', { scenarioId: 's1', trials: 100, changes })).toMatchObject({ changes, ...changes });
+    // Living on it is a run like any other, and lasts as often as it says.
+    const run = await service().monteCarlo('h1', 'u1', { scenarioId: 's1', trials: 100, seed: 42, changes: { retirementIncome: plain.perYear } });
+    expect(run.successRate).toBeGreaterThanOrEqual(0.95);
+    for (const chance of [0, 1, '0.9']) {
+      await expect(service().levelIncome('h1', 'u1', { chance })).rejects.toBeInstanceOf(BadRequestException);
+    }
+  });
+
+  it('counts ages on the member the household chose', async () => {
+    const chosen = service({ ...household, primaryMemberId: 'm2' });
+    const { primaryMemberId, input } = await chosen.cashFlow('h1', 'u1');
+    expect(primaryMemberId).toBe('m2');
+    expect(input.currentAge).toBe(input.members!.find((m) => m.id === 'm2')!.currentAge);
+    expect(input.members!.find((m) => m.id === 'm1')!.retirementAge).toBe(62);
+    // Someone since removed counts as no choice.
+    expect((await service({ ...household, primaryMemberId: 'gone' }).cashFlow('h1', 'u1')).primaryMemberId).toBe('m1');
+  });
+
   it('pays for the stored goals in priority order, and only for the household\'s own user', async () => {
     const result = await service().goals('h1', 'u1', 's1');
     expect(result.goals.map((g) => g.id)).toEqual(['g2', 'g1']);

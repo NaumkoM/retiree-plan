@@ -27,7 +27,7 @@ const BASE_INPUT = {
 describe('compareWithdrawalStrategies', () => {
   it('returns results for all 5 built-in strategies', () => {
     const result = compareWithdrawalStrategies(BASE_INPUT);
-    expect(result.strategies).toHaveLength(5);
+    expect(result.strategies).toHaveLength(6);
     const ids = result.strategies.map((s) => s.strategyId);
     expect(ids).toContain('oas-optimized');
     expect(ids).toContain('rrsp-first');

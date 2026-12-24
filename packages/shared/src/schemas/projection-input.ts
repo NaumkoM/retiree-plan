@@ -132,6 +132,7 @@ const cashFlowInputObject = z.object({
   nonRegReturnRate: rate.optional(),
   withdrawalStrategy: z.enum(WITHDRAWAL_STRATEGY_IDS).optional(),
   withdrawalOrder: z.array(z.enum(ACCOUNT_BUCKETS)).optional(),
+  retirementIncome: z.number().min(0).optional(),
   nonRegInitialAcb: nonNegative.optional(),
   flexSpendingEnabled: z.boolean().optional(),
   flexSpendingFloor: nonNegative.optional(),

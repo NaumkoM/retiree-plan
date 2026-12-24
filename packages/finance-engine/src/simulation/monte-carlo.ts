@@ -40,21 +40,28 @@ export function normalRandom(rand: () => number, mean: number, stdDev: number): 
   return mean + stdDev * z;
 }
 
+/** Every trial's return for each year of the plan: random years around the plan's own returns. */
+export function marketTrials(input: MonteCarloInput): number[][] {
+  const meanShift = input.meanReturn != null ? input.meanReturn - input.nominalReturnRate : 0;
+  const stdDev = input.stdDevReturn ?? 0.12;
+  const rand = input.seed != null ? mulberry32(input.seed) : Math.random.bind(Math);
+  const meanByYear = Array.from({ length: input.endAge - input.currentAge + 1 }, (_, y) =>
+    resolveReturnRate(input.currentAge + y, input.nominalReturnRate, input.glidePathSteps) + meanShift,
+  );
+  return Array.from({ length: input.trials ?? DEFAULT_MONTE_CARLO_TRIALS }, () =>
+    meanByYear.map((mean) => Math.max(-1, normalRandom(rand, mean, stdDev))),
+  );
+}
+
 /**
  * Run a Monte Carlo simulation over cash-flow projections.
  * Each trial uses a randomised return sequence drawn from a
  * normal distribution with the specified mean and standard deviation.
  */
 export function runMonteCarloSimulation(input: MonteCarloInput): MonteCarloResult {
-  const trials = input.trials ?? DEFAULT_MONTE_CARLO_TRIALS;
-  const meanShift = input.meanReturn != null ? input.meanReturn - input.nominalReturnRate : 0;
-  const stdDev = input.stdDevReturn ?? 0.12;
-  const rand = input.seed != null ? mulberry32(input.seed) : Math.random.bind(Math);
-
+  const markets = marketTrials(input);
+  const trials = markets.length;
   const numYears = input.endAge - input.currentAge + 1;
-  const meanByYear = Array.from({ length: numYears }, (_, y) =>
-    resolveReturnRate(input.currentAge + y, input.nominalReturnRate, input.glidePathSteps) + meanShift,
-  );
   const allTrialNetWorth: number[][] = Array.from({ length: trials }, () =>
     new Array<number>(numYears).fill(0),
   );
@@ -63,9 +70,7 @@ export function runMonteCarloSimulation(input: MonteCarloInput): MonteCarloResul
   const runPlan = prepareProjection(input);
 
   for (let t = 0; t < trials; t++) {
-    // Generate a different random return for each year (correct MC)
-    const yearlyReturnRates = meanByYear.map((mean) => Math.max(-1, normalRandom(rand, mean, stdDev)));
-    const projection = runPlan(yearlyReturnRates);
+    const projection = runPlan(markets[t]);
 
     for (let y = 0; y < projection.length; y++) {
       allTrialNetWorth[t][y] = projection[y].totalNetWorth;

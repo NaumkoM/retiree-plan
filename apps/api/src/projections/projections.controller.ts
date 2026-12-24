@@ -76,6 +76,19 @@ export class ProjectionsController {
     return this.householdProjections.maxSpending(householdId, user.id, body ?? {});
   }
 
+  /**
+   * The highest income after tax, the same in today's dollars in every retirement year, that lasts
+   * in `chance` of the market trials (ADR 0020).
+   */
+  @Post('household/:householdId/level-income')
+  findHouseholdLevelIncome(
+    @CurrentUser() user: { id: string },
+    @Param('householdId') householdId: string,
+    @Body() body: { scenarioId?: string; changes?: unknown; chance?: unknown; trials?: number } = {},
+  ) {
+    return this.householdProjections.levelIncome(householdId, user.id, body ?? {});
+  }
+
   /** Which of a household's goals its own plan can pay for, in priority order (ADR 0013). */
   @Post('household/:householdId/goals')
   fundHouseholdGoals(

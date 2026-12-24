@@ -86,6 +86,8 @@ export interface LiabilityEntry {
 
 interface LiabilityYear {
   payments: number;
+  /** The part of payments that clears a debt early, on top of its regular payment. */
+  payoffs: number;
   interest: number;
   deductibleInterest: number;
   deductibleByMember: Record<string, number>;
@@ -105,6 +107,7 @@ export function stepLiabilities(
   sharedBy: string[] = memberIds,
 ): LiabilityYear {
   let payments = 0;
+  let payoffs = 0;
   let interestTotal = 0;
   let deductibleInterest = 0;
   const deductibleByMember: Record<string, number> = Object.fromEntries(memberIds.map((id) => [id, 0]));
@@ -117,14 +120,9 @@ export function stepLiabilities(
     }
     const interest = balance * Math.max(0, debt.interestRate ?? 0);
     const owed = balance + interest;
-    let payment: number;
-    if (debt.payoffAge != null && age >= debt.payoffAge) {
-      payment = owed;
-    } else if (debt.annualPayment != null) {
-      payment = Math.min(Math.max(0, debt.annualPayment), owed);
-    } else {
-      payment = Math.min(interest, owed);
-    }
+    const regular = Math.min(debt.annualPayment != null ? Math.max(0, debt.annualPayment) : interest, owed);
+    const payment = debt.payoffAge != null && age >= debt.payoffAge ? owed : regular;
+    payoffs += payment - regular;
     balances[i] = owed - payment;
     payments += payment;
     // Interest is paid before principal, so the interest paid this year is
@@ -147,6 +145,7 @@ export function stepLiabilities(
 
   return {
     payments,
+    payoffs,
     interest: interestTotal,
     deductibleInterest,
     deductibleByMember,
@@ -412,11 +411,17 @@ export interface CashFlowInput {
    * Withdrawal strategy to apply. Default: 'oas-optimized' (existing behaviour).
    * 'rrsp-first' aggressively draws RRSP before 71. 'tfsa-last' preserves TFSA for estate.
    * 'non-reg-first' draws non-reg ahead of shelter. 'proportional' draws pro-rata.
-   * 'custom' uses withdrawalOrder.
+   * 'rrsp-then-tfsa' draws RRSPs until CPP or OAS starts and TFSAs after. 'custom' uses withdrawalOrder.
    */
   withdrawalStrategy?: WithdrawalStrategyId;
   /** Only used when withdrawalStrategy = 'custom'. Priority list of account buckets. */
   withdrawalOrder?: AccountBucket[];
+  /**
+   * What the household has to spend after tax in every retirement year, in today's dollars, in
+   * place of its own spending. Debt payments come out of it, so the total stays level when a debt
+   * is paid off. A survivor needs their share of it.
+   */
+  retirementIncome?: number;
   /**
    * Adjusted cost basis of the non-registered account at the start of the projection.
    * When omitted, cost basis is assumed equal to the opening balance (no embedded gain).
@@ -895,6 +900,8 @@ interface WithdrawalInputs {
   forcedRrspWithdrawal: number;
   rrspHeadroom: number;
   isWorking: boolean;
+  /** Whether anyone is paid CPP or OAS this year. */
+  benefitsStarted: boolean;
   strategy: WithdrawalStrategyId;
   customOrder?: AccountBucket[];
 }
@@ -904,7 +911,7 @@ interface WithdrawalAmounts {
 }
 
 function applyWithdrawalStrategy(inputs: WithdrawalInputs): WithdrawalAmounts {
-  const { shortfall, cash, rrsp, tfsa, nonReg, forcedRrspWithdrawal, rrspHeadroom, isWorking, strategy, customOrder } = inputs;
+  const { shortfall, cash, rrsp, tfsa, nonReg, forcedRrspWithdrawal, rrspHeadroom, isWorking, benefitsStarted, strategy, customOrder } = inputs;
   const availRrsp = Math.max(0, rrsp - forcedRrspWithdrawal);
   // A gap while working is paid from savings too, leaving the RRSP for last: it is taxed at a
   // working year's rate and its room is lost.
@@ -917,10 +924,18 @@ function applyWithdrawalStrategy(inputs: WithdrawalInputs): WithdrawalAmounts {
     case 'tfsa-last':     return _tfsaLast(shortfall, cash, availRrsp, tfsa, nonReg, rrspHeadroom, forcedRrspWithdrawal);
     case 'non-reg-first': return _nonRegFirst(shortfall, cash, availRrsp, tfsa, nonReg, rrspHeadroom, forcedRrspWithdrawal);
     case 'proportional':  return _proportional(shortfall, cash, availRrsp, tfsa, nonReg, forcedRrspWithdrawal);
+    case 'rrsp-then-tfsa': return _customOrder(shortfall, cash, availRrsp, tfsa, nonReg, forcedRrspWithdrawal, benefitsStarted ? WITH_BENEFITS : BEFORE_BENEFITS);
     case 'custom':        return _customOrder(shortfall, cash, availRrsp, tfsa, nonReg, forcedRrspWithdrawal, customOrder ?? ['CASH', 'RRSP', 'TFSA', 'NON_REG']);
     default:              return _oasOptimized(shortfall, cash, availRrsp, tfsa, nonReg, rrspHeadroom, forcedRrspWithdrawal);
   }
 }
+
+/**
+ * RRSP until benefits, then TFSA (ADR 0020). RRSP money comes out while no income-tested benefit is
+ * being paid; TFSA money, which counts as no one's income, once one is.
+ */
+const BEFORE_BENEFITS: AccountBucket[] = ['CASH', 'RRSP', 'NON_REG', 'TFSA'];
+const WITH_BENEFITS: AccountBucket[] = ['CASH', 'TFSA', 'NON_REG', 'RRSP'];
 
 /** OAS-optimized (default): Cash → RRSP≤threshold → TFSA → Non-Reg → RRSP>threshold */
 function _oasOptimized(sh: number, cash: number, availRrsp: number, tfsa: number, nonReg: number, headroom: number, forced: number): WithdrawalAmounts {
@@ -1321,8 +1336,9 @@ export function prepareProjection(input: CashFlowInput): PreparedProjection {
     }
 
     // ── Expenses ──────────────────────────────────────────────────────────────
-    const spendingFactor = resolveSpendingFactor(age, input.spendingPhases)
-      * (alone ? survivorCase?.spendingFactor ?? DEFAULT_SURVIVOR_SPENDING : 1);
+    const survivorFactor = alone ? survivorCase?.spendingFactor ?? DEFAULT_SURVIVOR_SPENDING : 1;
+    const level = isWorking ? undefined : input.retirementIncome;
+    const spendingFactor = level == null ? resolveSpendingFactor(age, input.spendingPhases) * survivorFactor : survivorFactor;
     const province = resolveProvince(age, input.province, input.provinceChanges);
     let baseExpenses: number;
     if (input.expenseEntries && input.expenseEntries.length > 0) {
@@ -1362,8 +1378,8 @@ export function prepareProjection(input: CashFlowInput): PreparedProjection {
       liabilityBalances, age, memberIdList,
       alone ? debtSharers.filter((id) => id !== alone.memberId) : debtSharers,
     );
-    const livingExpenses = expenses;
-    expenses += debt.payments;
+    const livingExpenses = level == null ? expenses : Math.max(0, level * inflationFactor * survivorFactor - (debt.payments - debt.payoffs));
+    expenses = livingExpenses + debt.payments;
     const { payments: debtPayments, interest: debtInterest, balance: liabilityBalance } = debt;
     const deductibleInterestLine = memberLine('deductibleInterest', -debt.deductibleInterest, negated(debt.deductibleByMember));
 
@@ -1388,7 +1404,7 @@ export function prepareProjection(input: CashFlowInput): PreparedProjection {
       propertyValue, propertySaleProceeds, propertyGain, employmentIncome, householdEligiblePension, memberYears, memberOtherIncome,
       memberEligiblePension, payrollContributions, memberPayrollCredits, householdPayrollCredits, payrollDeductionLine, cppIncome, memberCpp,
       oasBenefitGross, memberOasGross, spendingFactor, province, livingExpenses, expenses, debtPayments, debtInterest, liabilityBalance,
-      deductibleInterestLine, memberShares, rs, nonRegShares, rrifMinimumRate,
+      deductibleInterestLine, memberShares, rs, nonRegShares, rrifMinimumRate, benefitsStarted: cppIncome + oasBenefitGross > 0,
     };
   };
   const plannedYears = Array.from(
@@ -1415,7 +1431,7 @@ export function prepareProjection(input: CashFlowInput): PreparedProjection {
         propertyValue, propertySaleProceeds, propertyGain, employmentIncome, householdEligiblePension, memberYears, memberOtherIncome,
         memberEligiblePension, payrollContributions, memberPayrollCredits, householdPayrollCredits, payrollDeductionLine, cppIncome, memberCpp,
         oasBenefitGross, memberOasGross, spendingFactor, province, livingExpenses, expenses, debtPayments, debtInterest, liabilityBalance,
-        deductibleInterestLine, memberShares, rs, nonRegShares, rrifMinimumRate,
+        deductibleInterestLine, memberShares, rs, nonRegShares, rrifMinimumRate, benefitsStarted,
       } = plannedYears[yearIndex];
 
       // ── Return rate (the plan's, or this run's own sequence) ──────────────────
@@ -1558,6 +1574,7 @@ export function prepareProjection(input: CashFlowInput): PreparedProjection {
           cash, rrsp, tfsa, nonReg,
           forcedRrspWithdrawal, rrspHeadroom,
           isWorking, strategy,
+          benefitsStarted,
           customOrder: input.withdrawalOrder,
         });
 

@@ -17,6 +17,8 @@ export function ageOn(dateOfBirth: string | Date, today: Date = new Date()): num
 
 /** The stored household fields a projection reads. */
 export interface ProjectionHousehold {
+  /** The member whose ages the plan counts in, when the household chose one. */
+  primaryMemberId?: string | null;
   members: any[];
   accounts: any[];
   liabilities?: any[] | null;
@@ -39,8 +41,8 @@ export const PROJECTION_DEFAULTS = {
   lifeExpectancy: 90,
   inflationRate: 0.02,
   expectedReturnRate: 0.06,
-  cppStartAge: 65,
-  oasStartAge: 65,
+  cppStartAge: 70,
+  oasStartAge: 70,
   annualExpenses: 60_000,
   province: 'ON',
 } as const;
@@ -306,10 +308,16 @@ export function withPlanChanges(params: Record<string, any>, changes: PlanChange
   };
 }
 
-/** The member whose ages the plan counts in: the one with the highest total income. */
+/**
+ * The member whose ages the plan counts in: the one the household chose (ADR 0020), or else the
+ * one with the highest total income.
+ */
 export function primaryMemberOf<M extends { id: string; incomeSources?: { annualAmount: number }[] | null }>(
   members: readonly M[],
+  chosenId?: string | null,
 ): M | undefined {
+  const chosen = chosenId ? members.find((m) => m.id === chosenId) : undefined;
+  if (chosen) return chosen;
   const income = (m: M) => m.incomeSources?.reduce((sum, i) => sum + i.annualAmount, 0) ?? 0;
   return [...members].sort((a, b) => income(b) - income(a))[0];
 }
@@ -332,7 +340,7 @@ export function buildHouseholdProjection(
   if (!members.length) return null;
 
   // Chosen from the stored incomes, so that a scenario never changes whose ages the plan counts in.
-  const primaryId = primaryMemberOf(storedMembers)?.id;
+  const primaryId = primaryMemberOf(storedMembers, household.primaryMemberId)?.id;
   const primaryMember = (members.find((m: any) => m.id === primaryId) ?? members[0]) as any;
 
   if (!primaryMember) return null;
@@ -450,6 +458,7 @@ export function buildHouseholdProjection(
         ? expenseItems.reduce((s, e) => s + e.annualAmount, 0)
         : orDefault('annualExpenses', p.annualExpenses),
     expenseEntries,
+    ...(p.retirementIncome != null ? { retirementIncome: p.retirementIncome } : {}),
     liabilities: toLiabilityEntries(household.liabilities),
     inflationRate: orDefault('inflationRate', p.inflationRate),
     nominalReturnRate: orDefault('expectedReturnRate', p.expectedReturnRate),

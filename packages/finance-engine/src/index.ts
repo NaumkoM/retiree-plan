@@ -12,6 +12,7 @@ export * from './optimization/withdrawal-optimizer.js';
 export * from './optimization/plan-outcome.js';
 export * from './optimization/next-moves.js';
 export * from './optimization/max-spending.js';
+export * from './optimization/level-income.js';
 export * from './optimization/retirement-age.js';
 export * from './optimization/spousal-rrsp.js';
 export * from './optimization/bucket-strategy.js';

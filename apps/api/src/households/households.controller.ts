@@ -30,7 +30,7 @@ export class HouseholdsController {
   update(
     @Param('id') id: string,
     @CurrentUser() user: { id: string },
-    @Body() body: { name?: string },
+    @Body() body: unknown,
   ) {
     return this.householdsService.update(id, user.id, body);
   }
