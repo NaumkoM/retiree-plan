@@ -93,8 +93,8 @@ const DEFAULT_PARAMS: ScenarioParameters = {
   inflationRate: 0.02,
   expectedReturnRate: 0.06,
   volatility: 0.12,
-  cppStartAge: 65,
-  oasStartAge: 65,
+  cppStartAge: 70,
+  oasStartAge: 70,
   rrifStartAge: 71,
   withdrawalOrder: ['TFSA', 'RRSP', 'NON_REG'],
   province: 'ON',
@@ -616,6 +616,12 @@ export function ScenariosPage() {
                       <Box>
                         <Typography variant="body2" fontWeight={600}>Non-Reg First (Capital Gains)</Typography>
                         <Typography variant="caption" color="text.secondary">Realise capital gains early while sheltering registered accounts.</Typography>
+                      </Box>
+                    </MenuItem>
+                    <MenuItem value="rrsp-then-tfsa">
+                      <Box>
+                        <Typography variant="body2" fontWeight={600}>RRSP Until Benefits, Then TFSA</Typography>
+                        <Typography variant="caption" color="text.secondary">Draw RRSPs before CPP and OAS start, then the TFSA, which never reduces OAS.</Typography>
                       </Box>
                     </MenuItem>
                     <MenuItem value="proportional">

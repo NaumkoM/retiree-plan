@@ -16,7 +16,7 @@ import { CashFlowChart } from '../components/charts/CashFlowChart';
 import type { ProjectionYear } from '../components/charts/CashFlowChart';
 import { ageOn, parseScenarioParameters, primaryMemberOf, type RetirementAgeResult } from '@retiree-plan/finance-engine';
 
-interface Household { id: string; name: string; members: any[]; accounts: any[]; scenarios?: any[]; }
+interface Household { id: string; name: string; primaryMemberId?: string | null; members: any[]; accounts: any[]; scenarios?: any[]; }
 interface Scenario { id: string; name: string; parameters: string; }
 type SweepPoint = Omit<RetirementAgeResult, 'years'> & { years: ProjectionYear[] };
 
@@ -189,7 +189,7 @@ export function EarliestRetirePage() {
     setLifeExpectancy(parseScenarioParameters(selectedScenario.parameters).lifeExpectancy ?? 90);
   }, [selectedScenario]);
 
-  const primaryMember = primaryMemberOf<any>(household?.members ?? []);
+  const primaryMember = primaryMemberOf<any>(household?.members ?? [], household?.primaryMemberId);
   const currentAge = primaryMember?.dateOfBirth ? ageOn(primaryMember.dateOfBirth) : 40;
 
   const runSweep = useCallback(async () => {

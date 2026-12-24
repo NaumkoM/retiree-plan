@@ -34,6 +34,8 @@ model Household {
   userId           String
   user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
   members          HouseholdMember[]
+  /// Whose ages the plan counts in. Null, or someone since removed: the member with the highest income.
+  primaryMemberId  String?
   accounts         Account[]
   realEstateProperties RealEstate[]
   liabilities      Liability[]

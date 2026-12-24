@@ -128,6 +128,19 @@ describe('HouseholdsService', () => {
     expect(result.name).toBe('New Name');
   });
 
+  it('update() changes whose ages the plan counts in, only to someone in the household', async () => {
+    const household = { id: 'h1', name: 'Test', userId: 'u1', members: [{ id: 'm1' }] };
+    prisma.household.findFirst.mockResolvedValue(household);
+    prisma.household.update.mockResolvedValue(household);
+    await service.update('h1', 'u1', { primaryMemberId: 'm1' });
+    expect(prisma.household.update).toHaveBeenCalledWith(expect.objectContaining({ data: { primaryMemberId: 'm1' } }));
+    for (const wrong of [{ primaryMemberId: 'other' }, { primaryMemberId: 3 }, { userId: 'u2' }]) {
+      await expect(service.update('h1', 'u1', wrong)).rejects.toBeInstanceOf(BadRequestException);
+    }
+    await service.update('h1', 'u1', { primaryMemberId: null });
+    expect(prisma.household.update).toHaveBeenCalledTimes(2);
+  });
+
   it('remove() calls prisma.household.delete after authorization check', async () => {
     prisma.household.findFirst.mockResolvedValue({ id: 'h1', userId: 'u1' });
     prisma.household.delete.mockResolvedValue({ id: 'h1' });

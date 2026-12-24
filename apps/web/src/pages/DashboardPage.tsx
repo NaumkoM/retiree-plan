@@ -38,7 +38,7 @@ interface Account { id: string; name: string; type: string; balance: number; est
 interface IncomeSource { id: string; name: string; type: string; annualAmount: number; startAge?: number; endAge?: number; }
 interface Member { id: string; name: string; dateOfBirth?: string; retirementAge: number; province?: string; incomeSources?: IncomeSource[]; cppExpectedBenefit?: number | null; rrspContributionRoom?: number | null; tfsaContributionRoom?: number | null; priorYearIncome?: number | null; }
 interface Scenario { id: string; name: string; description?: string; parameters?: string | Record<string, any>; }
-interface Household { id: string; name: string; members: Member[]; accounts: Account[]; scenarios?: Scenario[]; annualExpenses?: number; }
+interface Household { id: string; name: string; primaryMemberId?: string | null; members: Member[]; accounts: Account[]; scenarios?: Scenario[]; annualExpenses?: number; }
 interface Insight {
   id: string;
   title: string;
@@ -1037,7 +1037,7 @@ export function DashboardPage() {
 
   // Until the plan answers, the same facts come from the household and its first scenario.
   const firstScenarioParams = useMemo(() => parseParams(scenarios[0]?.parameters), [scenarios]);
-  const primaryMember = hh?.members?.find((m) => m.id === plan?.primaryMemberId) ?? primaryMemberOf(hh?.members ?? []);
+  const primaryMember = hh?.members?.find((m) => m.id === plan?.primaryMemberId) ?? primaryMemberOf(hh?.members ?? [], hh?.primaryMemberId);
   const currentAge = plan?.input.currentAge ?? (primaryMember?.dateOfBirth ? ageOn(primaryMember.dateOfBirth) : 45);
   const retirementAge: number  = plan?.input.retirementAge ?? firstScenarioParams.retirementAge  ?? 65;
   const cppStartAge: number    = plan?.input.cppStartAge   ?? firstScenarioParams.cppStartAge    ?? 65;

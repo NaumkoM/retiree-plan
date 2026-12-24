@@ -14,6 +14,12 @@ export const createHouseholdSchema = z.object({
 
 export const updateHouseholdSchema = createHouseholdSchema.partial();
 
+/** What a household can change about itself: its name, and whose ages its plan counts in (null for the default). */
+export const householdSettingsSchema = z.strictObject({
+  name: z.string().min(1).max(200).optional(),
+  primaryMemberId: z.string().min(1).nullable().optional(),
+});
+
 export type HouseholdMemberInput = z.infer<typeof householdMemberSchema>;
 export type CreateHouseholdInput = z.infer<typeof createHouseholdSchema>;
 export type UpdateHouseholdInput = z.infer<typeof updateHouseholdSchema>;

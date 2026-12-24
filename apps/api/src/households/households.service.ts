@@ -1,4 +1,6 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { householdSettingsSchema } from '@retiree-plan/shared';
+import { checkProjectionInput } from '../projections/projection-contract';
 import { PrismaService } from '../prisma/prisma.service';
 
 @Injectable()
@@ -58,8 +60,12 @@ export class HouseholdsService {
     return household;
   }
 
-  async update(id: string, userId: string, data: { name?: string }) {
-    await this.findOne(id, userId); // ensure exists & owned
+  async update(id: string, userId: string, body: unknown) {
+    const household = await this.findOne(id, userId); // ensure exists & owned
+    const data = checkProjectionInput(householdSettingsSchema, body);
+    if (data.primaryMemberId && !household.members.some((m) => m.id === data.primaryMemberId)) {
+      throw new BadRequestException('primaryMemberId names someone who is not in this household.');
+    }
     return this.prisma.household.update({
       where: { id },
       data,

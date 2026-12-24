@@ -21,7 +21,7 @@ import { BucketStrategyCard } from '../components/BucketStrategyCard';
 import { SpousalRrspCalculator } from '../components/SpousalRrspCalculator';
 import { useQuickActions } from '../contexts/QuickActionsContext';
 
-interface Household { id: string; name: string; members: any[]; accounts: any[]; }
+interface Household { id: string; name: string; primaryMemberId?: string | null; members: any[]; accounts: any[]; }
 interface Scenario { id: string; name: string; parameters: string; }
 interface Expense { id: string; name: string; annualAmount: number; startAge?: number | null; endAge?: number | null; indexToInflation?: boolean; }
 interface YnabStatus { connected: boolean; }
@@ -55,7 +55,7 @@ function exportCsv(data: ProjectionYear[]) {
 import type { WaterfallYear } from '../components/charts/WaterfallChart';
 import { calcAge } from '../utils/age';
 import { bucketAccounts } from '@retiree-plan/shared';
-import { inTodaysDollars } from '@retiree-plan/finance-engine';
+import { inTodaysDollars, primaryMemberOf, PROJECTION_DEFAULTS } from '@retiree-plan/finance-engine';
 import { buildProjectionPayload } from '../utils/buildProjectionPayload';
 
 function WaterfallSection({
@@ -186,16 +186,11 @@ export function ProjectionsPage() {
     staleTime: 5 * 60 * 1000,
   });
 
-  /** Member with the highest total income; determines the "current age" used across projections. */
-  const primaryMember = useMemo(() => {
-    const members = household?.members ?? [];
-    if (!members.length) return undefined;
-    return [...members].sort(
-      (a: any, b: any) =>
-        (b.incomeSources?.reduce((s: number, i: any) => s + i.annualAmount, 0) ?? 0) -
-        (a.incomeSources?.reduce((s: number, i: any) => s + i.annualAmount, 0) ?? 0),
-    )[0] as any;
-  }, [household?.members]);
+  /** The member whose ages the plan counts in. */
+  const primaryMember = useMemo(
+    () => primaryMemberOf<any>(household?.members ?? [], household?.primaryMemberId),
+    [household?.members, household?.primaryMemberId],
+  );
 
   const runProjection = useMutation({
     mutationFn: (payload: any) => apiFetch('/projections/cash-flow', { method: 'POST', body: JSON.stringify(payload) }),
@@ -245,8 +240,8 @@ export function ProjectionsPage() {
       { age: p.retirementAge ?? 65, label: 'Retire', color: '#FF9800', type: 'event' },
       { age: p.rrifStartAge ?? 71,  label: 'RRIF',   color: '#9C27B0', type: 'event' },
     ];
-    const cppAge = p.cppStartAge ?? 65;
-    const oasAge = p.oasStartAge ?? 65;
+    const cppAge = p.cppStartAge ?? PROJECTION_DEFAULTS.cppStartAge;
+    const oasAge = p.oasStartAge ?? PROJECTION_DEFAULTS.oasStartAge;
     if (cppAge === oasAge) {
       markers.push({ age: cppAge, label: 'CPP/OAS', color: '#4CAF50', type: 'event' });
     } else {

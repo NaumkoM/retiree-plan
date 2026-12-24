@@ -182,6 +182,10 @@ const ORDER_NAMES: Record<Exclude<WithdrawalStrategyId, 'custom'>, [title: strin
   'rrsp-first': ['Spend RRSPs first', 'Pay for retirement from RRSPs before the other accounts, so less is taxed later.'],
   'tfsa-last': ['Keep the TFSA for last', 'Use RRSPs and non-registered money first, so the TFSA keeps growing tax-free.'],
   'non-reg-first': ['Spend non-registered savings first', 'Use non-registered money before the RRSP and the TFSA.'],
+  'rrsp-then-tfsa': [
+    'Spend RRSPs before CPP and OAS, TFSAs after',
+    'Use RRSP money first while no benefits are paid, then TFSA money, which never reduces OAS.',
+  ],
   proportional: ['Draw evenly from every account', 'Take from each account in proportion to its balance every year.'],
 };
 

@@ -16,6 +16,7 @@ const STRATEGY_NAMES: Record<WithdrawalStrategyId, string> = {
   'rrsp-first':    'RRSP First (Meltdown)',
   'tfsa-last':     'TFSA Last (Estate)',
   'non-reg-first': 'Non-Reg First (Cap Gains)',
+  'rrsp-then-tfsa': 'RRSP Until Benefits, Then TFSA',
   'proportional':  'Proportional',
   'custom':        'Custom Order',
 };

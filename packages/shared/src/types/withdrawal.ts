@@ -10,6 +10,7 @@ export const WITHDRAWAL_STRATEGY_IDS = [
   'rrsp-first',      // RRSP Meltdown — aggressively empty RRSP before 71
   'tfsa-last',       // Estate Maximizer — preserve TFSA for heirs
   'non-reg-first',   // Capital Gains First — draw non-reg before shelter
+  'rrsp-then-tfsa',  // RRSP until CPP or OAS starts, then TFSA, which is not income-tested
   'proportional',    // Proportional — pro-rata across all balances
   'custom',          // User-defined ordering
 ] as const;
