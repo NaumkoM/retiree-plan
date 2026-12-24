@@ -60,7 +60,7 @@ describe('findLevelIncome', () => {
     const { perYear } = findLevelIncome(plan, draw);
     expect(findLevelIncome(plan, { ...draw, chance: 0.75 }).perYear).toBeGreaterThan(perYear!);
     expect(findLevelIncome(plan, draw).perYear).toBe(perYear);
-  });
+  }, 30_000); // Three whole searches, about five seconds together.
 
   it('does not depend on what the plan says retirement costs', () => {
     const { perYear } = findLevelIncome(plan, draw);

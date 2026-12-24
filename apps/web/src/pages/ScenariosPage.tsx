@@ -94,7 +94,7 @@ const SPENDING_PRESETS = [
 
 const DEFAULT_PARAMS: ScenarioParameters = {
   retirementAge: 65,
-  lifeExpectancy: 90,
+  lifeExpectancy: 100,
   annualExpenses: 60_000,
   inflationRate: 0.02,
   expectedReturnRate: 0.06,
@@ -842,7 +842,7 @@ export function ScenariosPage() {
                     <SpendingCurveChart
                       phases={params.spendingPhases ?? []}
                       retirementAge={params.retirementAge ?? 65}
-                      endAge={params.lifeExpectancy ?? 90}
+                      endAge={params.lifeExpectancy ?? 100}
                       baseExpenses={params.annualExpenses ?? 60000}
                     />
                   </Box>

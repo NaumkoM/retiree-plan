@@ -2,6 +2,7 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { Logger, ValidationPipe } from '@nestjs/common';
 import * as os from 'os';
+import { waitingRoom } from './projections/waiting-room';
 
 function getLocalIp(): string {
   for (const ifaces of Object.values(os.networkInterfaces())) {
@@ -30,6 +31,7 @@ async function bootstrap() {
   app.enableCors({ origin: corsOrigin, credentials: rawOrigin !== '*' });
 
   app.setGlobalPrefix('api');
+  app.use(waitingRoom.track);
 
   // Validate and transform incoming request bodies
   app.useGlobalPipes(

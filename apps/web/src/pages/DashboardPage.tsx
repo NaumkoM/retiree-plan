@@ -471,7 +471,7 @@ function ReadinessScoreCard({ data, loading, projData, depletionAge, nwAtRetirem
   // Derived projection stats
   const mcSuccessRate = Math.round((data.monteCarloComponent / 40) * 100);
   const portfolioSurvives = !depletionAge;
-  const surviveAge = depletionAge ?? lifeExpectancy ?? 90;
+  const surviveAge = depletionAge ?? lifeExpectancy ?? 100;
   const peakNW = projData?.length ? Math.max(...projData.map((y: any) => y.totalNetWorth ?? y.netWorth ?? 0)) : null;
   const peakNWAge = (peakNW != null && projData?.length) ? projData.find((y: any) => (y.totalNetWorth ?? y.netWorth ?? 0) === peakNW)?.age : null;
   const portfolioTotal = rrspTotal + tfsaTotal + nonRegTotal + cashTotal;
@@ -757,7 +757,7 @@ function ScenarioCard({ sc, idx }: { sc: Scenario; idx: number }) {
   const p = parseParams(sc.parameters);
 
   const retAge   = p.retirementAge   ?? 65;
-  const lifeExp  = p.lifeExpectancy  ?? 90;
+  const lifeExp  = p.lifeExpectancy  ?? 100;
   const retRate  = p.expectedReturnRate != null ? `${(p.expectedReturnRate * 100).toFixed(1)}%` : null;
   const infRate  = p.inflationRate    != null ? `${(p.inflationRate * 100).toFixed(1)}%` : null;
   const cppAge   = p.cppStartAge      ?? null;
@@ -1042,7 +1042,7 @@ export function DashboardPage() {
   const retirementAge: number  = plan?.input.retirementAge ?? firstScenarioParams.retirementAge  ?? 65;
   const cppStartAge: number    = plan?.input.cppStartAge   ?? firstScenarioParams.cppStartAge    ?? 65;
   const oasStartAge: number    = plan?.input.oasStartAge   ?? firstScenarioParams.oasStartAge    ?? 65;
-  const lifeExpectancy: number = plan?.input.endAge        ?? firstScenarioParams.lifeExpectancy ?? 90;
+  const lifeExpectancy: number = plan?.input.endAge        ?? firstScenarioParams.lifeExpectancy ?? 100;
   const yearsToRetire = Math.max(0, retirementAge - currentAge);
   const retirementYear = new Date().getFullYear() + yearsToRetire;
 

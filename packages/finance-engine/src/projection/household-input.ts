@@ -38,7 +38,7 @@ export interface HouseholdProjection {
 /** What a projection assumes when neither the scenario nor the household says. */
 export const PROJECTION_DEFAULTS = {
   retirementAge: 65,
-  lifeExpectancy: 90,
+  lifeExpectancy: 100,
   inflationRate: 0.02,
   expectedReturnRate: 0.06,
   cppStartAge: 70,
