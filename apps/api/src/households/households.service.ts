@@ -3,6 +3,9 @@ import { householdSettingsSchema } from '@retiree-plan/shared';
 import { checkProjectionInput } from '../projections/projection-contract';
 import { PrismaService } from '../prisma/prisma.service';
 
+/** What this build can do with a plan that its stored records don't show, for outside callers to check first. */
+const PLAN_FEATURES = ['spending-rules'];
+
 @Injectable()
 export class HouseholdsService {
   constructor(private prisma: PrismaService) {}
@@ -57,7 +60,7 @@ export class HouseholdsService {
       },
     });
     if (!household) throw new NotFoundException('Household not found');
-    return household;
+    return { ...household, planFeatures: PLAN_FEATURES };
   }
 
   async update(id: string, userId: string, body: unknown) {

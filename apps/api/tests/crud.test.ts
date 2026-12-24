@@ -116,7 +116,7 @@ describe('HouseholdsService', () => {
     const household = { id: 'h1', name: 'Test', userId: 'u1', members: [] };
     prisma.household.findFirst.mockResolvedValue(household);
     const result = await service.findOne('h1', 'u1');
-    expect(result).toEqual(household);
+    expect(result).toEqual({ ...household, planFeatures: ['spending-rules'] });
   });
 
   it('update() calls prisma.household.update after authorization check', async () => {

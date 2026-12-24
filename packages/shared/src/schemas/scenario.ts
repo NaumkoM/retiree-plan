@@ -47,6 +47,14 @@ const loanPlanSchema = z.object({
   annualPayment: z.number().min(0).nullable().optional(),
 });
 
+/** When a retired household spends less (ADR 0022). A rule that is null or missing is off. */
+const spendingRulesSchema = z.strictObject({
+  /** Spend `cut` less in a year that opens with savings under `below` of what they were at retirement. */
+  badMarkets: z.strictObject({ cut: z.number().min(0).max(0.5), below: z.number().min(0.1).max(1) }).nullable().optional(),
+  /** Spend `cut` less from the primary member's `fromAge` on. */
+  later: z.strictObject({ cut: z.number().min(0).max(0.9), fromAge: z.number().int().min(50).max(110) }).nullable().optional(),
+});
+
 export const scenarioParametersSchema = z.object({
   retirementAge: z.number().int().min(50).max(80).optional(),
   lifeExpectancy: z.number().int().min(70).max(110).optional(),
@@ -63,6 +71,7 @@ export const scenarioParametersSchema = z.object({
   flexSpendingEnabled: z.boolean().default(false),
   flexSpendingFloor: z.number().min(0).optional(),
   flexSpendingCeiling: z.number().min(0).optional(),
+  spendingRules: spendingRulesSchema.nullable().optional(),
   /**
    * Age at which the RRSP is converted to a RRIF and mandatory minimum
    * withdrawals begin. CRA deadline is the end of the year the owner turns 71.
@@ -144,6 +153,8 @@ export const planChangesSchema = z.strictObject({
   oasStartAge: z.number().int().min(65).max(70).optional(),
   withdrawalStrategy: z.enum(WITHDRAWAL_STRATEGY_IDS).exclude(['custom']).optional(),
   retirementIncome: z.number().min(0).nullable().optional(),
+  /** Replaces the scenario's rules whole, so a rule left out is off. Null: no rules. */
+  spendingRules: spendingRulesSchema.nullable().optional(),
   memberBenefitStarts: z.record(z.string(), z.strictObject(benefitStartsSchema.shape)).optional(),
   recordChanges: z.record(z.string(), z.strictObject(recordChangeSchema.shape)).optional(),
   loanPlans: z.record(z.string(), z.strictObject(loanPlanSchema.shape)).optional(),
@@ -161,6 +172,7 @@ export const updateScenarioSchema = createScenarioSchema.partial().omit({ househ
 export type ScenarioParameters = z.infer<typeof scenarioParametersSchema>;
 export type PlanChanges = z.infer<typeof planChangesSchema>;
 export type LoanPlan = z.infer<typeof loanPlanSchema>;
+export type SpendingRulesPlan = z.infer<typeof spendingRulesSchema>;
 export type GlidePathStep = z.infer<typeof glidePathStepSchema>;
 export type SpendingPhase = z.infer<typeof spendingPhaseSchema>;
 export type ProvinceChange = z.infer<typeof provinceChangeSchema>;

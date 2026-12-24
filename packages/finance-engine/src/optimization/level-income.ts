@@ -5,6 +5,7 @@
  * every retirement year, that its savings still pay for in a given share of the market trials
  * (ADR 0020). Debt payments come out of it.
  */
+import type { ProjectionYear } from '@retiree-plan/shared';
 import { firstShortfallYearIndex, prepareProjection, runCashFlowProjection, type CashFlowInput } from '../projection/cash-flow.js';
 import { marketTrials } from '../simulation/monte-carlo.js';
 import { outcomeOf, planYears, realFactor, type PlanYear } from './plan-outcome.js';
@@ -44,11 +45,88 @@ export interface LevelIncomeResult {
   perYear: number | null;
   /** What the plan itself spends in the first of those years, on the same basis as `perYear`. */
   plannedPerYear: number;
+  /**
+   * How the plan's spending rules play out across the trials (ADR 0022). Null when the plan has none
+   * or there is no income. `perYear` is then the full amount, before either rule cuts it.
+   */
+  rules: SpendingRulesOutcome | null;
   /** Every retirement year at the plan's own returns, living on this income. Empty when there is none. */
   years: PlanYear[];
   /** Tax over those years, and what is left at the end after the final tax bill. */
   retirementTax: number;
   afterTaxEstate: number;
+}
+
+/** What a share of the trials spend in one year or less, in today's dollars. */
+export interface SpendingRange {
+  /** A tenth of the markets leave this or less. */
+  poor: number;
+  middle: number;
+  /** Nine tenths of the markets leave this or less. */
+  good: number;
+}
+
+export interface SpendingRulesOutcome {
+  /** Share of the trials in which the bad-market cut applies in at least one year. */
+  marketsWithCut: number;
+  /** Share of retirement years it applies in, over all the trials. */
+  yearsWithCut: number;
+  /** Among trials with a cut, the number of years it applies in the middle one. */
+  typicalYearsCut: number;
+  byAge: {
+    age: number;
+    /** Share of the trials spending less this year because savings are low. */
+    cutShare: number;
+    /** Spending with debt payments, and what is left to live on after them. */
+    spending: SpendingRange;
+    living: SpendingRange;
+  }[];
+}
+
+/** Each retirement year's spending over the trials. */
+class RulesTally {
+  private readonly ages: { cut: number; spending: Float64Array; living: Float64Array }[];
+  private readonly yearsCut: number[] = [];
+
+  constructor(private readonly plan: CashFlowInput, private readonly fromAge: number, private readonly trials: number) {
+    this.ages = Array.from({ length: plan.endAge - fromAge + 1 }, () => ({
+      cut: 0, spending: new Float64Array(trials), living: new Float64Array(trials),
+    }));
+  }
+
+  add(years: ProjectionYear[]): void {
+    const trial = this.yearsCut.length;
+    let yearsCut = 0;
+    for (const y of years) {
+      if (y.age < this.fromAge) continue;
+      const at = this.ages[y.age - this.fromAge];
+      const real = realFactor(this.plan, y.age);
+      if (y.spendingCutForMarkets) {
+        yearsCut++;
+        at.cut++;
+      }
+      at.spending[trial] = y.expenses * real;
+      at.living[trial] = (y.livingExpenses ?? 0) * real;
+    }
+    this.yearsCut.push(yearsCut);
+  }
+
+  result(): SpendingRulesOutcome {
+    const range = (amounts: Float64Array): SpendingRange => {
+      const sorted = amounts.slice().sort();
+      const at = (share: number) => Math.round(sorted[Math.ceil(sorted.length * share) - 1]);
+      return { poor: at(0.1), middle: at(0.5), good: at(0.9) };
+    };
+    const cut = this.yearsCut.filter((n) => n > 0).sort((a, b) => a - b);
+    return {
+      marketsWithCut: cut.length / this.trials,
+      yearsWithCut: cut.reduce((sum, n) => sum + n, 0) / (this.trials * this.ages.length),
+      typicalYearsCut: cut.length ? cut[Math.ceil(cut.length / 2) - 1] : 0,
+      byAge: this.ages.map(({ cut: times, spending, living }, i) => ({
+        age: this.fromAge + i, cutShare: times / this.trials, spending: range(spending), living: range(living),
+      })),
+    };
+  }
 }
 
 /**
@@ -85,6 +163,20 @@ function* highestAmount(livingOn: (perYear: number) => CashFlowInput, markets: n
     else high = middle;
   }
   return low;
+}
+
+/** Runs a plan through every market: how many it lasts in, and what its spending rules do. */
+function* everyMarket(input: CashFlowInput, markets: number[][], fromAge: number): Generator<void, { lasted: number; outcome: SpendingRulesOutcome }> {
+  const runPlan = prepareProjection(input);
+  const tally = new RulesTally(input, fromAge, markets.length);
+  let lasted = 0;
+  for (let t = 0; t < markets.length; t++) {
+    const years = runPlan(markets[t]);
+    if (firstShortfallYearIndex(years) === -1) lasted++;
+    tally.add(years);
+    if ((t + 1) % BATCH === 0) yield;
+  }
+  return { lasted, outcome: tally.result() };
 }
 
 /** The plan spending `perYear` from an age on, with its debt payments still to pay as well. */
@@ -129,8 +221,25 @@ export function* levelIncomeSearch(plan: CashFlowInput, options: LevelIncomeOpti
 
   // A tenth of the trials says roughly where the answer is, which saves most of the work.
   const rough = yield* highestAmount(livingOn, markets.slice(0, Math.ceil(trials / 10)), chance, Math.max(STEP, plannedPerYear));
-  const perYear = yield* highestAmount(livingOn, markets, chance, Math.max(STEP, rough ?? 0) * 1.1);
-  if (perYear == null) return { ...answer, perYear, years: [], retirementTax: 0, afterTaxEstate: 0 };
+  let perYear = yield* highestAmount(livingOn, markets, chance, Math.max(STEP, rough ?? 0) * 1.1);
+  const none = { ...answer, perYear: null, rules: null, years: [], retirementTax: 0, afterTaxEstate: 0 };
+  if (perYear == null) return none;
+
+  let rules: SpendingRulesOutcome | null = null;
+  if (plan.spendingRules) {
+    // A cut depends on savings, so spending a little more can bring one sooner and make a market
+    // last that a little less does not. The answer is therefore checked in every market.
+    while (perYear > 0) {
+      const amount = perYear;
+      const { lasted, outcome } = yield* everyMarket(livingOn(amount), markets, fromAge);
+      if (lasted >= Math.ceil(markets.length * chance - 1e-9)) {
+        rules = outcome;
+        break;
+      }
+      perYear = Math.max(0, amount - STEP);
+    }
+    if (!rules) return none;
+  }
 
   const input = livingOn(perYear);
   const years = runCashFlowProjection(input);
@@ -138,6 +247,7 @@ export function* levelIncomeSearch(plan: CashFlowInput, options: LevelIncomeOpti
   return {
     ...answer,
     perYear,
+    rules,
     years: retired,
     retirementTax: retired.reduce((sum, y) => sum + y.tax, 0),
     afterTaxEstate: outcomeOf(input, years).afterTaxEstate,

@@ -514,6 +514,49 @@
           "type": "number",
           "minimum": 0
         },
+        "spendingRules": {
+          "type": "object",
+          "properties": {
+            "badMarkets": {
+              "type": "object",
+              "properties": {
+                "cut": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "below": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                }
+              },
+              "required": [
+                "cut",
+                "below"
+              ]
+            },
+            "later": {
+              "type": "object",
+              "properties": {
+                "cut": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "fromAge": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 130
+                }
+              },
+              "required": [
+                "cut",
+                "fromAge"
+              ]
+            }
+          }
+        },
         "liabilities": {
           "type": "array",
           "items": {
@@ -1195,6 +1238,49 @@
         "flexSpendingCeiling": {
           "type": "number",
           "minimum": 0
+        },
+        "spendingRules": {
+          "type": "object",
+          "properties": {
+            "badMarkets": {
+              "type": "object",
+              "properties": {
+                "cut": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "below": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                }
+              },
+              "required": [
+                "cut",
+                "below"
+              ]
+            },
+            "later": {
+              "type": "object",
+              "properties": {
+                "cut": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "fromAge": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 130
+                }
+              },
+              "required": [
+                "cut",
+                "fromAge"
+              ]
+            }
+          }
         },
         "liabilities": {
           "type": "array",

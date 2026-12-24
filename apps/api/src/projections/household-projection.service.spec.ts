@@ -209,6 +209,17 @@ describe('HouseholdProjectionService', () => {
     await expect(service(found).levelIncome('h1', 'u1', { debtPayments: 'maybe' })).rejects.toBeInstanceOf(BadRequestException);
   });
 
+  it('tries spending rules, says how they play out, and refuses ones it cannot follow', async () => {
+    const changes = { spendingRules: { badMarkets: { cut: 0.1, below: 0.75 }, later: { cut: 0.15, fromAge: 75 } } };
+    const plain = await service().levelIncome('h1', 'u1', { scenarioId: 's1', trials: 100 });
+    const tried = await service().levelIncome('h1', 'u1', { scenarioId: 's1', trials: 100, changes });
+    expect(tried.perYear!).toBeGreaterThan(plain.perYear!);
+    expect(tried.rules!.byAge[0]).toMatchObject({ age: 62, cutShare: 0 });
+    for (const spendingRules of [{ badMarkets: { cut: 0.1 } }, { later: { cut: 2, fromAge: 75 } }, { sometimes: true }]) {
+      await expect(service().levelIncome('h1', 'u1', { changes: { spendingRules } })).rejects.toBeInstanceOf(BadRequestException);
+    }
+  });
+
   it('counts ages on the member the household chose', async () => {
     const chosen = service({ ...household, primaryMemberId: 'm2' });
     const { primaryMemberId, input } = await chosen.cashFlow('h1', 'u1');

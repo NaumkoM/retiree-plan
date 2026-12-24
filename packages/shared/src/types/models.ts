@@ -206,6 +206,8 @@ export interface ProjectionYear {
   appliedReturnRate?: number;
   /** Spending step-down factor in effect this year */
   spendingFactor?: number;
+  /** True in a year spending was cut because savings were low (ADR 0022). Left out otherwise. */
+  spendingCutForMarkets?: boolean;
   /** RRSP contribution made this year (0 during retirement) */
   rrspContributionYear?: number;
   /** TFSA contribution made this year (0 during retirement) */

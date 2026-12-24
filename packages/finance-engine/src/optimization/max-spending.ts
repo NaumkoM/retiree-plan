@@ -61,6 +61,7 @@ function spendingAt(plan: CashFlowInput, from: number, shape: SpendingShape, sca
     ...plan,
     // The amount is the answer here, so nothing else may move it from year to year.
     flexSpendingEnabled: false,
+    spendingRules: undefined,
     spendingPhases: [
       ...(plan.spendingPhases ?? []).filter((p) => p.fromAge < from),
       { fromAge: from, factor: scale },

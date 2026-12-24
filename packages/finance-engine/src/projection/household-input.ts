@@ -3,8 +3,8 @@
  * (members, income, accounts, debts, expenses) and a scenario into the engine's
  * CashFlowInput. Before it, each web page and outside callers built their own copy.
  */
-import { bucketAccounts, engineBucketOf, type ExcludedAccount, type LoanPlan, type PlanChanges } from '@retiree-plan/shared';
-import type { CashFlowInput, LiabilityEntry, PropertyEntry } from './cash-flow.js';
+import { bucketAccounts, engineBucketOf, type ExcludedAccount, type LoanPlan, type PlanChanges, type SpendingRulesPlan } from '@retiree-plan/shared';
+import type { CashFlowInput, LiabilityEntry, PropertyEntry, SpendingRules } from './cash-flow.js';
 
 /** Age in full years on a given day. */
 export function ageOn(dateOfBirth: string | Date, today: Date = new Date()): number {
@@ -176,6 +176,12 @@ export function toPropertyEntries(properties: any[] | null | undefined): Propert
     ...(Number(p.purchasePrice) > 0 ? { costBasis: Number(p.purchasePrice) } : {}),
     primaryResidence: p.propertyType === 'PRIMARY_RESIDENCE',
   }));
+}
+
+/** A scenario's spending rules for the engine, without the ones that are off (null, or a cut of nothing). */
+function spendingRulesOf(rules: SpendingRulesPlan | null | undefined): { spendingRules?: SpendingRules } {
+  const on = Object.fromEntries(Object.entries(rules ?? {}).filter(([, rule]) => rule != null && rule.cut > 0));
+  return Object.keys(on).length ? { spendingRules: on } : {};
 }
 
 export interface ProjectionExpense {
@@ -514,6 +520,7 @@ export function buildHouseholdProjection(
     flexSpendingEnabled: p.flexSpending ?? false,
     ...(p.flexFloor != null ? { flexSpendingFloor: p.flexFloor } : {}),
     ...(p.flexCeiling != null ? { flexSpendingCeiling: p.flexCeiling } : {}),
+    ...spendingRulesOf(p.spendingRules),
     withdrawalStrategy: p.withdrawalStrategy ?? 'oas-optimized',
     ...(p.withdrawalStrategy === 'custom' && p.withdrawalOrder?.length
       ? { withdrawalOrder: p.withdrawalOrder }

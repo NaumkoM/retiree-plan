@@ -256,6 +256,20 @@ export interface SurvivorCase {
   lifeInsurance?: number;
 }
 
+/**
+ * When a retired household spends less than its full amount (ADR 0022). Both rules cut what it lives
+ * on, never its debt payments, and apply to `retirementIncome` as well as to its own spending.
+ */
+export interface SpendingRules {
+  /**
+   * Spend `cut` less in any year that opens with savings, less debts, under `below` of what they
+   * were at retirement, after inflation.
+   */
+  badMarkets?: { cut: number; below: number };
+  /** Spend `cut` less from the primary member's `fromAge` on. */
+  later?: { cut: number; fromAge: number };
+}
+
 /** A home or other property, in this year's value. */
 export interface PropertyEntry {
   name?: string;
@@ -445,6 +459,8 @@ export interface CashFlowInput {
   flexSpendingFloor?: number;
   /** Spending ceiling fraction (e.g. 1.10). Default 1.10. */
   flexSpendingCeiling?: number;
+  /** How spending in retirement gives way, to low savings and to age (ADR 0022). Default: it doesn't. */
+  spendingRules?: SpendingRules;
   /**
    * Debts: mortgages, loans, lines of credit. Payments are paid out of each
    * year's cash flow, deductible interest lowers tax, and what is still owed
@@ -1407,11 +1423,11 @@ export function prepareProjection(input: CashFlowInput): PreparedProjection {
       liabilityBalances, age, memberIdList,
       alone ? debtSharers.filter((id) => id !== alone.memberId) : debtSharers,
     );
-    const livingExpenses = level == null ? expenses : Math.max(0, level * inflationFactor * survivorFactor - (debt.payments - debt.payoffs));
+    const laterCut = !isWorking && input.spendingRules?.later && age >= input.spendingRules.later.fromAge ? input.spendingRules.later.cut : 0;
+    const spendingBeforeRules = level == null ? expenses : level * inflationFactor * survivorFactor - (debt.payments - debt.payoffs);
+    const livingExpenses = Math.max(0, spendingBeforeRules) * (1 - laterCut);
     expenses = livingExpenses + debt.payments;
     const { payments: debtPayments, interest: debtInterest, balance: liabilityBalance } = debt;
-    // An investment loan's payments are only known in the run, which works spending out again.
-    const spendingBeforeLoans = level == null ? livingExpenses : level * inflationFactor * survivorFactor - (debt.payments - debt.payoffs);
     const loanClaims = loans.map((loan) => {
       const claimant = alone && loan.memberId === alone.memberId ? alone.survivorId : loan.memberId;
       const claimants = claimant && memberIdList.includes(claimant)
@@ -1443,7 +1459,7 @@ export function prepareProjection(input: CashFlowInput): PreparedProjection {
       memberEligiblePension, payrollContributions, memberPayrollCredits, householdPayrollCredits, payrollDeductionLine, cppIncome, memberCpp,
       oasBenefitGross, memberOasGross, spendingFactor, province, livingExpenses, expenses, debtPayments, debtInterest, liabilityBalance,
       deductibleInterestLine, memberShares, rs, nonRegShares, rrifMinimumRate, benefitsStarted: cppIncome + oasBenefitGross > 0,
-      levelIncome: level != null, spendingBeforeLoans, loanClaims,
+      levelIncome: level != null, spendingBeforeRules, laterCut, loanClaims,
     };
   };
   const plannedYears = Array.from(
@@ -1466,13 +1482,19 @@ export function prepareProjection(input: CashFlowInput): PreparedProjection {
     let tfsaRoom = input.tfsaRoom ? Math.max(0, input.tfsaRoom.unused) : Infinity;
     let tfsaRoomRestored = 0; // last year's withdrawals
 
+    // Savings less debts, in today's dollars: at the start of retirement, and at the start of each year.
+    const badMarkets = input.spendingRules?.badMarkets;
+    let savingsAtRetirement: number | null = null;
+    let openingSavings = input.rrspBalance + input.tfsaBalance + input.nonRegBalance + cash
+      - debts.reduce((sum, d) => sum + Math.max(0, d.balance), 0);
+
     for (let yearIndex = 0; yearIndex < plannedYears.length; yearIndex++) {
       const {
         age, year, alone, planReturnRate, inflationFactor, taxIndex, isWorking, isSaving, rrspContribution, plannedTfsa, tfsaAnnualLimit,
         propertyValue, propertySaleProceeds, propertyGain, employmentIncome, householdEligiblePension, memberYears, memberOtherIncome,
         memberEligiblePension, payrollContributions, memberPayrollCredits, householdPayrollCredits, payrollDeductionLine, cppIncome, memberCpp,
         oasBenefitGross, memberOasGross, spendingFactor, province, memberShares, rs, nonRegShares, rrifMinimumRate, benefitsStarted,
-        levelIncome, spendingBeforeLoans, loanClaims,
+        levelIncome, spendingBeforeRules, laterCut, loanClaims,
       } = plannedYears[yearIndex];
       let { livingExpenses, expenses, debtPayments, debtInterest, liabilityBalance, deductibleInterestLine } = plannedYears[yearIndex];
 
@@ -1483,6 +1505,16 @@ export function prepareProjection(input: CashFlowInput): PreparedProjection {
       const returnSurprise = returnRate - planReturnRate;
       const accountReturn = (ownRate: number | undefined) =>
         Math.max(-1, ownRate != null ? ownRate + returnSurprise : returnRate);
+
+      // ── Spending gives way when savings are low ───────────────────────────────
+      let badMarketCut = 0;
+      if (badMarkets && !isWorking) {
+        savingsAtRetirement ??= openingSavings;
+        // Taken as a drop, so that it also works for a household that retires owing more than it has.
+        const drop = Math.abs(savingsAtRetirement) * (1 - badMarkets.below);
+        if (openingSavings < savingsAtRetirement - drop) badMarketCut = badMarkets.cut;
+      }
+      const spendingShare = (1 - laterCut) * (1 - badMarketCut);
 
       // ── Contributions ─────────────────────────────────────────────────────────
       if (input.tfsaRoom && yearIndex > 0) {
@@ -1554,7 +1586,10 @@ export function prepareProjection(input: CashFlowInput): PreparedProjection {
           for (const id in loanClaims[i]) claims[id] = (claims[id] ?? 0) - step.deductibleInterest * loanClaims[i][id];
         });
         deductibleInterestLine = memberLine('deductibleInterest', claimed, claims);
-        livingExpenses = levelIncome ? Math.max(0, spendingBeforeLoans - regularPayments) : spendingBeforeLoans;
+        livingExpenses = Math.max(0, levelIncome ? spendingBeforeRules - regularPayments : spendingBeforeRules) * spendingShare;
+        expenses = livingExpenses + debtPayments;
+      } else if (badMarketCut > 0) {
+        livingExpenses = Math.max(0, spendingBeforeRules) * spendingShare;
         expenses = livingExpenses + debtPayments;
       }
 
@@ -1924,6 +1959,8 @@ export function prepareProjection(input: CashFlowInput): PreparedProjection {
         ? round(Math.max(0, tfsaAnnualLimit - tfsaContribution))
         : 0;
 
+      openingSavings = (rrsp + tfsa + nonReg + loanAccountValue + cash - liabilityBalance) / (inflationFactor * (1 + input.inflationRate));
+
       years.push({
         year,
         age,
@@ -1980,6 +2017,7 @@ export function prepareProjection(input: CashFlowInput): PreparedProjection {
             }
           : {}),
         withdrawalStrategy: strategy,
+        ...(badMarketCut > 0 ? { spendingCutForMarkets: true } : {}),
         memberBreakdown,
       });
     }
