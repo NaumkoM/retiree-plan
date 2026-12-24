@@ -53,6 +53,8 @@ export interface Liability {
   interestDeductible: boolean;
   /** Member who claims the deductible interest. Empty splits it evenly. */
   memberId?: string | null;
+  /** The non-registered account this money was borrowed to buy (ADR 0021). */
+  investmentAccountId?: string | null;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -224,6 +226,14 @@ export interface ProjectionYear {
   nonRegAcb?: number;
   /** Capital gain included in income this year from non-reg withdrawal (50% inclusion rate already applied). */
   nonRegCapitalGain?: number;
+  /** Still owed on loans that bought an account (ADR 0021); part of `liabilityBalance`. Left out without such a loan. */
+  investmentLoanBalance?: number;
+  /** What those accounts are worth; part of `nonRegBalance`. */
+  investmentLoanAccount?: number;
+  /** Repaid on those loans from the accounts' payouts. Not part of `debtPayments`: it never reached the household. */
+  loanRepaidFromPayouts?: number;
+  /** Repaid on those loans by selling. `nonRegWithdrawal` counts only what was left to spend. */
+  loanRepaidFromSales?: number;
   /** Withdrawal strategy id in effect this year. */
   withdrawalStrategy?: string;
   /** Per-member income/withdrawal/tax breakdown for this year. */

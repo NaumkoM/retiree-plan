@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { WITHDRAWAL_STRATEGY_IDS, ACCOUNT_BUCKETS } from '../types/withdrawal.js';
+import { WITHDRAWAL_STRATEGY_IDS, ACCOUNT_BUCKETS, LOAN_PAYOUTS, LOAN_SELL, LOAN_WHEN_SOLD } from '../types/withdrawal.js';
 import { PROVINCES } from '../constants/canada.js';
 
 /** A single glide-path step: at `age`, switch the portfolio return rate to `returnRate`. */
@@ -31,6 +31,20 @@ const recordChangeSchema = z.object({
 const benefitStartsSchema = z.object({
   cppStartAge: z.number().int().min(60).max(70).optional(),
   oasStartAge: z.number().int().min(65).max(70).optional(),
+});
+
+/**
+ * How a scenario pays one debt down (ADR 0021). An unset field keeps what the debt records. The
+ * first three need a debt linked to the account it bought.
+ */
+const loanPlanSchema = z.object({
+  payouts: z.enum(LOAN_PAYOUTS).optional(),
+  whenSold: z.enum(LOAN_WHEN_SOLD).optional(),
+  sell: z.enum(LOAN_SELL).optional(),
+  /** Age of the primary member when the rest is repaid. Null: never. */
+  payoffAge: z.number().int().min(18).max(120).nullable().optional(),
+  /** Yearly payment, interest included. Null: interest only. */
+  annualPayment: z.number().min(0).nullable().optional(),
 });
 
 export const scenarioParametersSchema = z.object({
@@ -111,6 +125,8 @@ export const scenarioParametersSchema = z.object({
   memberBenefitStarts: z.record(z.string(), benefitStartsSchema).optional(),
   /** Incomes and expenses this scenario changes, by record id: a smaller pension for leaving early. */
   recordChanges: z.record(z.string(), recordChangeSchema).optional(),
+  /** How this scenario pays debts down, by debt id (ADR 0021). */
+  loanPlans: z.record(z.string(), loanPlanSchema).optional(),
 });
 
 /**
@@ -130,6 +146,7 @@ export const planChangesSchema = z.strictObject({
   retirementIncome: z.number().min(0).nullable().optional(),
   memberBenefitStarts: z.record(z.string(), z.strictObject(benefitStartsSchema.shape)).optional(),
   recordChanges: z.record(z.string(), z.strictObject(recordChangeSchema.shape)).optional(),
+  loanPlans: z.record(z.string(), z.strictObject(loanPlanSchema.shape)).optional(),
 });
 
 export const createScenarioSchema = z.object({
@@ -143,6 +160,7 @@ export const updateScenarioSchema = createScenarioSchema.partial().omit({ househ
 
 export type ScenarioParameters = z.infer<typeof scenarioParametersSchema>;
 export type PlanChanges = z.infer<typeof planChangesSchema>;
+export type LoanPlan = z.infer<typeof loanPlanSchema>;
 export type GlidePathStep = z.infer<typeof glidePathStepSchema>;
 export type SpendingPhase = z.infer<typeof spendingPhaseSchema>;
 export type ProvinceChange = z.infer<typeof provinceChangeSchema>;

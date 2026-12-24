@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { engineBucketOf } from '@retiree-plan/shared';
 import { PrismaService } from '../prisma/prisma.service';
 
 export const LIABILITY_TYPES = [
@@ -20,6 +21,7 @@ export interface LiabilityInput {
   payoffAge?: number | null;
   interestDeductible?: boolean;
   memberId?: string | null;
+  investmentAccountId?: string | null;
 }
 
 export interface CreateLiabilityDto extends LiabilityInput {
@@ -60,6 +62,19 @@ export class LiabilitiesService {
     if (!member) throw new BadRequestException('memberId is not a member of this household');
   }
 
+  /** Only an account sold as non-registered savings can be wound down with its loan (ADR 0021). */
+  private async ensureInvestmentAccount(accountId: string | null | undefined, householdId: string) {
+    if (accountId == null || accountId === '') return;
+    const account = await this.prisma.account.findFirst({
+      where: { id: accountId, householdId },
+      select: { type: true },
+    });
+    if (!account) throw new BadRequestException('investmentAccountId is not an account of this household');
+    if (engineBucketOf(account.type) !== 'nonReg') {
+      throw new BadRequestException('investmentAccountId must be a non-registered account');
+    }
+  }
+
   /** Keep only known fields, checked and normalised. */
   private clean(input: LiabilityInput) {
     const data: Record<string, unknown> = {};
@@ -85,6 +100,7 @@ export class LiabilitiesService {
     }
     if (input.interestDeductible !== undefined) data.interestDeductible = Boolean(input.interestDeductible);
     if (input.memberId !== undefined) data.memberId = input.memberId || null;
+    if (input.investmentAccountId !== undefined) data.investmentAccountId = input.investmentAccountId || null;
     return data;
   }
 
@@ -99,6 +115,7 @@ export class LiabilitiesService {
     if (dto.balance === undefined) throw new BadRequestException('balance is required');
     const data = this.clean(dto);
     await this.ensureMember(data.memberId as string | null | undefined, dto.householdId);
+    await this.ensureInvestmentAccount(data.investmentAccountId as string | null | undefined, dto.householdId);
     return this.prisma.liability.create({
       data: { ...data, householdId: dto.householdId } as any,
     });
@@ -116,6 +133,7 @@ export class LiabilitiesService {
     const existing = await this.findOwned(id, userId);
     const data = this.clean(input);
     await this.ensureMember(data.memberId as string | null | undefined, existing.householdId);
+    await this.ensureInvestmentAccount(data.investmentAccountId as string | null | undefined, existing.householdId);
     return this.prisma.liability.update({ where: { id }, data });
   }
 

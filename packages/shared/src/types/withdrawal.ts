@@ -16,6 +16,13 @@ export const WITHDRAWAL_STRATEGY_IDS = [
 ] as const;
 export type WithdrawalStrategyId = (typeof WITHDRAWAL_STRATEGY_IDS)[number];
 
+/** Where the payouts of an account bought with a loan go (ADR 0021). */
+export const LOAN_PAYOUTS = ['reinvest', 'repay-loan'] as const;
+/** What selling that account for spending does to the loan. */
+export const LOAN_WHEN_SOLD = ['repay-share', 'keep-loan'] as const;
+/** When that account is sold for spending. */
+export const LOAN_SELL = ['with-savings', 'last'] as const;
+
 export interface WithdrawalStrategy {
   id: WithdrawalStrategyId;
   name: string;

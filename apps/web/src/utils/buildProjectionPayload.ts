@@ -11,4 +11,4 @@ export {
   parseScenarioParameters,
   toLiabilityEntries,
 } from '@retiree-plan/finance-engine';
-export type { LiabilityPayload, ProjectionExpense } from '@retiree-plan/finance-engine';
+export type { ProjectionExpense } from '@retiree-plan/finance-engine';

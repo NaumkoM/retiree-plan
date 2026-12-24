@@ -6,6 +6,10 @@ import { calculatePayrollContributions, type PayrollResult } from '../tax/payrol
 import { resolveTfsaAnnualLimit } from '../contributions/contribution-room.js';
 import { calculateCppBenefit, calculateCppSurvivorPension, calculateOasBenefit, cppWorkFactor } from '../benefits/government.js';
 import type { WithdrawalStrategyId, AccountBucket } from '@retiree-plan/shared';
+import {
+  openInvestmentLoan, sellForSpending, spendableFrom, stepInvestmentLoan,
+  type InvestmentLoanState, type InvestmentLoanTerms, type LoanInvestment,
+} from './investment-loan.js';
 
 /**
  * A single income source with optional age-range bounds.
@@ -82,6 +86,11 @@ export interface LiabilityEntry {
    * evenly between the members.
    */
   memberId?: string;
+  /**
+   * The non-registered account this money was borrowed to buy, and how the two are wound down
+   * (ADR 0021). The loan then follows the markets, and `payoffAge` clears it by selling the account.
+   */
+  investment?: LoanInvestment;
 }
 
 interface LiabilityYear {
@@ -1019,6 +1028,22 @@ function _customOrder(sh: number, cash: number, availRrsp: number, tfsa: number,
   return { cashW, rrspW, tfsaW, nonRegW };
 }
 
+/** The non-registered savings with no loan behind them: the plan's total less the accounts that loans bought. */
+export function unborrowedNonReg(
+  input: Pick<CashFlowInput, 'nonRegBalance' | 'nonRegInitialAcb' | 'liabilities'>,
+): { balance: number; cost: number } {
+  let balance = input.nonRegBalance;
+  let boughtCost = 0;
+  for (const { investment } of input.liabilities ?? []) {
+    if (!investment) continue;
+    balance -= investment.value;
+    boughtCost += investment.costBasis ?? investment.value;
+  }
+  balance = Math.max(0, balance);
+  // With no cost recorded, assume no gain.
+  return { balance, cost: input.nonRegInitialAcb != null ? Math.max(0, input.nonRegInitialAcb - boughtCost) : balance };
+}
+
 /** Runs a prepared projection, optionally with another return for each year. */
 export type PreparedProjection = (yearlyReturnRates?: number[]) => ProjectionYear[];
 
@@ -1062,8 +1087,10 @@ export function prepareProjection(input: CashFlowInput): PreparedProjection {
   // Flex spending: track previous year's real expense level for clamping
   let prevBaseExpenses: number | null = null;
 
-  // Debts
-  const liabilities = (input.liabilities ?? []).filter((d) => d && Number.isFinite(d.balance));
+  // Debts. One with an account behind it depends on the markets, so it is stepped in each run.
+  const debts = (input.liabilities ?? []).filter((d) => d && Number.isFinite(d.balance));
+  const liabilities = debts.filter((d) => !d.investment);
+  const loans = debts.filter((d): d is LiabilityEntry & InvestmentLoanTerms => d.investment != null);
   const liabilityBalances = liabilities.map((d) => Math.max(0, d.balance));
   const memberIdList = members.map((m) => m.id);
 
@@ -1383,6 +1410,15 @@ export function prepareProjection(input: CashFlowInput): PreparedProjection {
     const livingExpenses = level == null ? expenses : Math.max(0, level * inflationFactor * survivorFactor - (debt.payments - debt.payoffs));
     expenses = livingExpenses + debt.payments;
     const { payments: debtPayments, interest: debtInterest, balance: liabilityBalance } = debt;
+    // An investment loan's payments are only known in the run, which works spending out again.
+    const spendingBeforeLoans = level == null ? livingExpenses : level * inflationFactor * survivorFactor - (debt.payments - debt.payoffs);
+    const loanClaims = loans.map((loan) => {
+      const claimant = alone && loan.memberId === alone.memberId ? alone.survivorId : loan.memberId;
+      const claimants = claimant && memberIdList.includes(claimant)
+        ? [claimant]
+        : debtSharers.filter((id) => id !== alone?.memberId);
+      return Object.fromEntries(claimants.map((id) => [id, 1 / claimants.length]));
+    });
     const deductibleInterestLine = memberLine('deductibleInterest', -debt.deductibleInterest, negated(debt.deductibleByMember));
 
     // ── Who owns what ─────────────────────────────────────────────────────────
@@ -1407,6 +1443,7 @@ export function prepareProjection(input: CashFlowInput): PreparedProjection {
       memberEligiblePension, payrollContributions, memberPayrollCredits, householdPayrollCredits, payrollDeductionLine, cppIncome, memberCpp,
       oasBenefitGross, memberOasGross, spendingFactor, province, livingExpenses, expenses, debtPayments, debtInterest, liabilityBalance,
       deductibleInterestLine, memberShares, rs, nonRegShares, rrifMinimumRate, benefitsStarted: cppIncome + oasBenefitGross > 0,
+      levelIncome: level != null, spendingBeforeLoans, loanClaims,
     };
   };
   const plannedYears = Array.from(
@@ -1418,11 +1455,13 @@ export function prepareProjection(input: CashFlowInput): PreparedProjection {
     const years: ProjectionYear[] = [];
     let rrsp   = input.rrspBalance;
     let tfsa   = input.tfsaBalance;
-    let nonReg = input.nonRegBalance;
     let cash   = input.cashBalance ?? 0;
 
-    // ACB tracking: if no initial ACB provided, assume no embedded gain
-    let nonRegAcb = input.nonRegInitialAcb ?? nonReg;
+    // `nonReg` is the savings with no loan behind them; the accounts loans bought are in `loanStates`.
+    const loanStates = loans.map((loan) => openInvestmentLoan(loan.balance, loan.investment));
+    const { balance: openingNonReg, cost: openingCost } = unborrowedNonReg(input);
+    let nonReg = openingNonReg;
+    let nonRegAcb = openingCost;
 
     let tfsaRoom = input.tfsaRoom ? Math.max(0, input.tfsaRoom.unused) : Infinity;
     let tfsaRoomRestored = 0; // last year's withdrawals
@@ -1432,9 +1471,10 @@ export function prepareProjection(input: CashFlowInput): PreparedProjection {
         age, year, alone, planReturnRate, inflationFactor, taxIndex, isWorking, isSaving, rrspContribution, plannedTfsa, tfsaAnnualLimit,
         propertyValue, propertySaleProceeds, propertyGain, employmentIncome, householdEligiblePension, memberYears, memberOtherIncome,
         memberEligiblePension, payrollContributions, memberPayrollCredits, householdPayrollCredits, payrollDeductionLine, cppIncome, memberCpp,
-        oasBenefitGross, memberOasGross, spendingFactor, province, livingExpenses, expenses, debtPayments, debtInterest, liabilityBalance,
-        deductibleInterestLine, memberShares, rs, nonRegShares, rrifMinimumRate, benefitsStarted,
+        oasBenefitGross, memberOasGross, spendingFactor, province, memberShares, rs, nonRegShares, rrifMinimumRate, benefitsStarted,
+        levelIncome, spendingBeforeLoans, loanClaims,
       } = plannedYears[yearIndex];
+      let { livingExpenses, expenses, debtPayments, debtInterest, liabilityBalance, deductibleInterestLine } = plannedYears[yearIndex];
 
       // ── Return rate (the plan's, or this run's own sequence) ──────────────────
       const returnRate = yearlyReturnRates?.[yearIndex] ?? planReturnRate;
@@ -1473,7 +1513,7 @@ export function prepareProjection(input: CashFlowInput): PreparedProjection {
       // Market value grows; ACB does not (unrealised gains accumulate)
       const nonRegGrowth = nonReg * nonRegRate; // growth this year
       // Income paid out is reinvested, so it raises the cost as well as the value.
-      const nonRegIncome = nonReg * Math.max(0, input.nonRegIncomeYield ?? 0);
+      let nonRegIncome = nonReg * Math.max(0, input.nonRegIncomeYield ?? 0);
       nonRegAcb += nonRegIncome;
       nonReg += nonRegGrowth;
       cash   *= 1 + cashSavingsRate;
@@ -1485,9 +1525,37 @@ export function prepareProjection(input: CashFlowInput): PreparedProjection {
       // Tax on interest/dividends/realised gains accrued during the year. The drag
       // is that tax: it comes off the non-reg balance and is not counted again as
       // taxable income below (doing both charged the same tax twice).
-      const nonRegTaxDrag = nonRegGrowth > 0 ? nonRegGrowth * nonRegTaxDragRate : 0;
+      let nonRegTaxDrag = nonRegGrowth > 0 ? nonRegGrowth * nonRegTaxDragRate : 0;
       if (nonRegTaxDrag > 0) {
         nonReg -= nonRegTaxDrag;
+      }
+
+      // ── Investment loans, with the accounts they bought ───────────────────────
+      let loanRepaidFromPayouts = 0;
+      let loanRepaidFromSales = 0;
+      let loanSaleGain = 0; // taxable part of selling to clear a loan
+      if (loans.length > 0) {
+        let regularPayments = 0;
+        const claims: Record<string, number> = { ...deductibleInterestLine.byMember };
+        let claimed = deductibleInterestLine.household;
+        loans.forEach((loan, i) => {
+          const step = stepInvestmentLoan(loan, loanStates[i], {
+            age, returnRate: nonRegRate, taxDragRate: nonRegTaxDragRate, incomeYield: input.nonRegIncomeYield ?? 0,
+          });
+          debtPayments += step.payment;
+          regularPayments += step.payment - step.payoff;
+          debtInterest += step.interest;
+          nonRegIncome += step.income;
+          nonRegTaxDrag += step.taxDrag;
+          loanRepaidFromPayouts += step.repaidFromPayouts;
+          loanRepaidFromSales += step.repaidFromSale;
+          loanSaleGain += step.gain * CAPITAL_GAINS_INCLUSION_RATE;
+          claimed -= step.deductibleInterest;
+          for (const id in loanClaims[i]) claims[id] = (claims[id] ?? 0) - step.deductibleInterest * loanClaims[i][id];
+        });
+        deductibleInterestLine = memberLine('deductibleInterest', claimed, claims);
+        livingExpenses = levelIncome ? Math.max(0, spendingBeforeLoans - regularPayments) : spendingBeforeLoans;
+        expenses = livingExpenses + debtPayments;
       }
 
       // ── Property sold this year ───────────────────────────────────────────────
@@ -1519,7 +1587,7 @@ export function prepareProjection(input: CashFlowInput): PreparedProjection {
         sharedLine('rrspWithdrawal', forcedRrspWithdrawal, rs),
         sharedLine('rrspDeduction', -rrspDeduction, rs),
         sharedLine('investmentIncome', nonRegIncome, nonRegShares),
-        sharedLine('capitalGain', propertyGain, nonRegShares),
+        sharedLine('capitalGain', propertyGain + loanSaleGain, nonRegShares),
         deductibleInterestLine,
         payrollDeductionLine,
       ];
@@ -1570,27 +1638,52 @@ export function prepareProjection(input: CashFlowInput): PreparedProjection {
       // so the shortfall is raised by that gap and the year is settled again until
       // expenses are covered or the accounts have nothing more to give. Nothing is
       // taken out of the balances until the final pass.
+      const spendableWithSavings = loans.reduce(
+        (sum, loan, i) => (loan.investment.sell === 'last' ? sum : sum + spendableFrom(loan, loanStates[i])), 0,
+      );
       const settleYear = (shortfall: number) => {
-        const { cashW, rrspW, tfsaW, nonRegW } = applyWithdrawalStrategy({
+        const drawn = applyWithdrawalStrategy({
           shortfall,
-          cash, rrsp, tfsa, nonReg,
+          cash, rrsp, tfsa, nonReg: nonReg + spendableWithSavings,
           forcedRrspWithdrawal, rrspHeadroom,
           isWorking, strategy,
           benefitsStarted,
           customOrder: input.withdrawalOrder,
         });
+        const { cashW, rrspW, tfsaW } = drawn;
+        // Savings with no loan go first: selling them repays nothing and keeps the deduction whole.
+        const savingsW = Math.min(drawn.nonRegW, nonReg);
+        let nonRegW = savingsW;
+        let loanGain = 0;
+        let repaid = 0;
+        let loansAfter = loanStates;
+        if (loans.length > 0) {
+          let needed = drawn.nonRegW - savingsW;
+          let neededLast = shortfall - cashW - (rrspW - forcedRrspWithdrawal) - tfsaW - drawn.nonRegW;
+          loansAfter = loans.map((loan, i) => {
+            const last = loan.investment.sell === 'last';
+            const sale = sellForSpending(loan, loanStates[i], last ? neededLast : needed);
+            if (last) neededLast -= sale.received;
+            else needed -= sale.received;
+            nonRegW += sale.received;
+            loanGain += sale.gain;
+            repaid += sale.repaid;
+            return sale.state;
+          });
+        }
 
         // ACB reduces proportionally to the fraction of market value withdrawn.
         // Capital gains (50% inclusion) are added to taxable income.
         let capitalGain = 0;
         let acbAfter = nonRegAcb;
-        if (nonRegW > 0 && nonReg > 0) {
-          const acbReductionRatio = Math.min(nonRegW / nonReg, 1);
+        if (savingsW > 0 && nonReg > 0) {
+          const acbReductionRatio = Math.min(savingsW / nonReg, 1);
           const acbReduced = nonRegAcb * acbReductionRatio;
-          const grossGain  = nonRegW - acbReduced;
+          const grossGain  = savingsW - acbReduced;
           capitalGain = Math.max(0, grossGain) * CAPITAL_GAINS_INCLUSION_RATE;
           acbAfter = Math.max(0, nonRegAcb - acbReduced);
         }
+        capitalGain += loanGain * CAPITAL_GAINS_INCLUSION_RATE + loanSaleGain;
 
         // Every taxable item of the year except OAS, which depends on the clawback.
         const lines: IncomeLine[] = [
@@ -1752,7 +1845,7 @@ export function prepareProjection(input: CashFlowInput): PreparedProjection {
         //   Retirement:     rrspDeduction=tfsaCashCost=0, so same as gross − tax
         const net = gross - tax.totalTax - rrspDeduction - tfsaCashCost - payrollContributions;
 
-        return { cashW, rrspW, tfsaW, nonRegW, capitalGain, acbAfter, oas, gross, tax, breakdown, net };
+        return { cashW, rrspW, tfsaW, nonRegW, savingsW, loansAfter, repaid, capitalGain, acbAfter, oas, gross, tax, breakdown, net };
       };
 
       let shortfallTarget = estimatedShortfall;
@@ -1779,8 +1872,19 @@ export function prepareProjection(input: CashFlowInput): PreparedProjection {
       tfsaRoomRestored = tfsaWithdrawal;
       cash   -= cashWithdrawal;
       rrsp   -= rrspWithdrawal;
-      nonReg -= nonRegWithdrawal;
+      nonReg -= settled.savingsW;
       if (nonReg < 0) nonReg = 0;
+      let loanAccountValue = 0;
+      let loanAccountCost = 0;
+      let loanOwed = 0;
+      settled.loansAfter.forEach((state, i) => {
+        loanStates[i] = state;
+        loanAccountValue += state.value;
+        loanAccountCost += state.cost;
+        loanOwed += state.owed;
+      });
+      loanRepaidFromSales += settled.repaid;
+      liabilityBalance += loanOwed;
 
       const oasIncome = settled.oas;
       const oasClawback = round(Math.max(0, oasBenefitGross - oasIncome));
@@ -1845,9 +1949,9 @@ export function prepareProjection(input: CashFlowInput): PreparedProjection {
         liabilityBalance: round(liabilityBalance),
         rrspBalance: round(rrsp),
         tfsaBalance: round(tfsa),
-        nonRegBalance: round(nonReg),
+        nonRegBalance: round(nonReg + loanAccountValue),
         cashBalance: round(cash),
-        totalNetWorth: round(rrsp + tfsa + nonReg + cash - liabilityBalance),
+        totalNetWorth: round(rrsp + tfsa + nonReg + loanAccountValue + cash - liabilityBalance),
         // Diagnostic / allocation fields
         rrifMinimum: round(rrifMinimum),
         oasClawback: round(oasClawback),
@@ -1865,8 +1969,16 @@ export function prepareProjection(input: CashFlowInput): PreparedProjection {
         unusedRrspRoom: round(unusedRrspRoom),
         unusedTfsaRoom: round(unusedTfsaRoom),
         // ACB / capital gains fields
-        nonRegAcb: round(nonRegAcb),
+        nonRegAcb: round(nonRegAcb + loanAccountCost),
         nonRegCapitalGain: round(nonRegCapitalGain),
+        ...(loans.length > 0
+          ? {
+              investmentLoanBalance: round(loanOwed),
+              investmentLoanAccount: round(loanAccountValue),
+              loanRepaidFromPayouts: round(loanRepaidFromPayouts),
+              loanRepaidFromSales: round(loanRepaidFromSales),
+            }
+          : {}),
         withdrawalStrategy: strategy,
         memberBreakdown,
       });

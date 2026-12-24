@@ -92,7 +92,7 @@ export class HouseholdProjectionService {
       where: { householdId },
       orderBy: { category: 'asc' },
     });
-    if (changes) refuseUnknownRecords(changes, household.members, expenses);
+    if (changes) refuseUnknownRecords(changes, household.members, expenses, household.liabilities);
 
     const built = buildHouseholdProjection(household, parameters, expenses);
     if (!built) throw new BadRequestException('Add at least one household member before running a projection.');
@@ -174,16 +174,24 @@ export class HouseholdProjectionService {
     };
   }
 
-  /** The highest level retirement income that lasts in `chance` of the market trials. */
+  /**
+   * The highest level retirement income that lasts in `chance` of the market trials. It includes
+   * debt payments, unless `debtPayments` is 'on-top'.
+   */
   async levelIncome(
     householdId: string,
     userId: string,
-    options: HouseholdQuestion & { chance?: unknown; trials?: number } = {},
+    options: HouseholdQuestion & { chance?: unknown; trials?: number; debtPayments?: unknown } = {},
   ) {
     const chance = within('chance', options.chance ?? 0.95, 0.5, 0.99);
+    const debtPayments = options.debtPayments ?? 'included';
+    if (debtPayments !== 'included' && debtPayments !== 'on-top') {
+      throw new BadRequestException("debtPayments must be 'included' or 'on-top'.");
+    }
     const built = await this.ask(householdId, userId, options);
     const search = levelIncomeSearch(built.input, {
       chance,
+      debtPayments,
       ...(options.trials != null ? { trials: clampTrials(options.trials) } : {}),
       stdDevReturn: built.parameters.volatility ?? 0.12,
     });
@@ -320,6 +328,7 @@ function refuseUnknownRecords(
   changes: PlanChanges,
   members: { id: string; incomeSources: { id: string }[] }[],
   expenses: { id: string }[],
+  debts: { id: string; investmentAccountId?: string | null }[],
 ) {
   const people = new Set(members.map((m) => m.id));
   if (Object.keys({ ...changes.memberRetirementAges, ...changes.memberBenefitStarts }).some((id) => !people.has(id))) {
@@ -328,6 +337,13 @@ function refuseUnknownRecords(
   const records = new Set([...members.flatMap((m) => m.incomeSources), ...expenses].map((record) => record.id));
   if (Object.keys(changes.recordChanges ?? {}).some((id) => !records.has(id))) {
     throw new BadRequestException('changes names an income or expense that is not in this household.');
+  }
+  for (const [id, plan] of Object.entries(changes.loanPlans ?? {})) {
+    const debt = debts.find((d) => d.id === id);
+    if (!debt) throw new BadRequestException('changes names a debt that is not in this household.');
+    if (!debt.investmentAccountId && (plan.payouts || plan.whenSold || plan.sell)) {
+      throw new BadRequestException('Link the debt to the account it bought before choosing what happens to that account.');
+    }
   }
 }
 

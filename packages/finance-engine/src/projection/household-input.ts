@@ -3,8 +3,8 @@
  * (members, income, accounts, debts, expenses) and a scenario into the engine's
  * CashFlowInput. Before it, each web page and outside callers built their own copy.
  */
-import { bucketAccounts, engineBucketOf, type ExcludedAccount, type PlanChanges } from '@retiree-plan/shared';
-import type { CashFlowInput, PropertyEntry } from './cash-flow.js';
+import { bucketAccounts, engineBucketOf, type ExcludedAccount, type LoanPlan, type PlanChanges } from '@retiree-plan/shared';
+import type { CashFlowInput, LiabilityEntry, PropertyEntry } from './cash-flow.js';
 
 /** Age in full years on a given day. */
 export function ageOn(dateOfBirth: string | Date, today: Date = new Date()): number {
@@ -89,33 +89,49 @@ export function buildMemberPayload(members: any[], primaryMemberId?: string, tod
   };
 }
 
-/** Debt in the shape the projection engine expects (LiabilityEntry). */
-export interface LiabilityPayload {
-  name?: string;
-  balance: number;
-  interestRate: number;
-  annualPayment?: number;
-  payoffAge?: number;
-  interestDeductible?: boolean;
-  memberId?: string;
-}
+/** A stored account that a loan can have bought. */
+type LoanAccount = { id?: string; balance?: number | null; costBasis?: number | null; annualInvestmentIncome?: number | null };
 
 /**
- * Maps the household's stored debts to the engine's LiabilityEntry list.
+ * Maps the household's stored debts to the engine's LiabilityEntry list, with a scenario's way of
+ * paying each down laid over it. A debt linked to one of `accounts` (the non-registered ones the
+ * plan counts) carries that account; when several name the same one, only the first does.
  * Returns undefined when there are none, so the payload stays unchanged.
  */
-export function toLiabilityEntries(liabilities: any[] | null | undefined): LiabilityPayload[] | undefined {
+export function toLiabilityEntries(
+  liabilities: any[] | null | undefined,
+  options: { accounts?: readonly LoanAccount[]; loanPlans?: Record<string, LoanPlan>; ownYields?: boolean } = {},
+): LiabilityEntry[] | undefined {
   const list = (liabilities ?? []).filter((l) => l && Number(l.balance) > 0);
   if (!list.length) return undefined;
-  return list.map((l) => ({
-    name: l.name,
-    balance: Number(l.balance),
-    interestRate: Number(l.interestRate ?? 0),
-    ...(l.annualPayment != null ? { annualPayment: Number(l.annualPayment) } : {}),
-    ...(l.payoffAge != null ? { payoffAge: Number(l.payoffAge) } : {}),
-    ...(l.interestDeductible ? { interestDeductible: true } : {}),
-    ...(l.memberId ? { memberId: l.memberId } : {}),
-  }));
+  const taken = new Set<string>();
+  return list.map((l) => {
+    const { payouts, whenSold, sell, ...payment }: LoanPlan = options.loanPlans?.[l.id] ?? {};
+    const { annualPayment, payoffAge } = { annualPayment: l.annualPayment, payoffAge: l.payoffAge, ...payment };
+    const account = options.accounts?.find((a) => a.id != null && a.id === l.investmentAccountId && !taken.has(a.id));
+    if (account) taken.add(account.id!);
+    return {
+      name: l.name,
+      balance: Number(l.balance),
+      interestRate: Number(l.interestRate ?? 0),
+      ...(annualPayment != null ? { annualPayment: Number(annualPayment) } : {}),
+      ...(payoffAge != null ? { payoffAge: Number(payoffAge) } : {}),
+      ...(l.interestDeductible ? { interestDeductible: true } : {}),
+      ...(l.memberId ? { memberId: l.memberId } : {}),
+      ...(account
+        ? {
+            investment: {
+              value: Math.max(0, account.balance ?? 0),
+              ...(account.costBasis != null ? { costBasis: account.costBasis } : {}),
+              ...(options.ownYields ? { incomeYield: knownIncomeYield([account]) ?? 0 } : {}),
+              ...(payouts ? { payouts } : {}),
+              ...(whenSold ? { whenSold } : {}),
+              ...(sell ? { sell } : {}),
+            },
+          }
+        : {}),
+    };
+  });
 }
 
 /**
@@ -294,7 +310,7 @@ export function applyScenarioChanges<M extends any, E extends ProjectionExpense>
  * id is merged id by id, so changing one person or record keeps the scenario's others.
  */
 export function withPlanChanges(params: Record<string, any>, changes: PlanChanges): Record<string, any> {
-  const byId = (name: 'recordChanges' | 'memberBenefitStarts') => {
+  const byId = (name: 'recordChanges' | 'memberBenefitStarts' | 'loanPlans') => {
     const merged: Record<string, object> = { ...params[name] };
     for (const [id, change] of Object.entries(changes[name] ?? {})) merged[id] = { ...merged[id], ...change };
     return merged;
@@ -305,6 +321,7 @@ export function withPlanChanges(params: Record<string, any>, changes: PlanChange
     memberRetirementAges: { ...params.memberRetirementAges, ...changes.memberRetirementAges },
     memberBenefitStarts: byId('memberBenefitStarts'),
     recordChanges: byId('recordChanges'),
+    ...(params.loanPlans || changes.loanPlans ? { loanPlans: byId('loanPlans') } : {}),
   };
 }
 
@@ -359,8 +376,19 @@ export function buildHouseholdProjection(
   const tfsaRoom = knownTfsaRoom(members, today);
   const nonRegCost = knownCostBasis(buckets.accounts.nonReg);
   // The scenario's own rate comes first (0 means none), and a tax allowance already covers this tax.
-  const nonRegIncomeYield =
-    p.nonRegIncomeYield ?? (p.nonRegTaxDragRate ? undefined : knownIncomeYield(buckets.accounts.nonReg));
+  // Otherwise an account that a loan bought keeps its own rate, and the rest share theirs.
+  const ownYields = p.nonRegIncomeYield == null && !p.nonRegTaxDragRate;
+  const liabilities = toLiabilityEntries(household.liabilities, {
+    accounts: buckets.accounts.nonReg, loanPlans: p.loanPlans, ownYields,
+  });
+  const boughtWithLoans = new Set(
+    (liabilities ?? []).some((l) => l.investment)
+      ? (household.liabilities ?? []).filter((l) => Number(l.balance) > 0).map((l) => l.investmentAccountId)
+      : [],
+  );
+  const nonRegIncomeYield = ownYields
+    ? knownIncomeYield(buckets.accounts.nonReg.filter((a: any) => !boughtWithLoans.has(a.id)))
+    : p.nonRegIncomeYield;
 
   const defaultsUsed: ProjectionDefaultName[] = [];
   const orDefault = <K extends ProjectionDefaultName>(name: K, value: any) => {
@@ -459,7 +487,7 @@ export function buildHouseholdProjection(
         : orDefault('annualExpenses', p.annualExpenses),
     expenseEntries,
     ...(p.retirementIncome != null ? { retirementIncome: p.retirementIncome } : {}),
-    liabilities: toLiabilityEntries(household.liabilities),
+    liabilities,
     inflationRate: orDefault('inflationRate', p.inflationRate),
     nominalReturnRate: orDefault('expectedReturnRate', p.expectedReturnRate),
     cppStartAge: orDefault('cppStartAge', p.cppStartAge),

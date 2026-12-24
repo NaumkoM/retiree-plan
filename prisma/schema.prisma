@@ -198,6 +198,8 @@ model Liability {
   interestDeductible Boolean   @default(false)
   /// Member who claims the deductible interest; shared evenly when null
   memberId           String?
+  /// The non-registered account this money was borrowed to buy
+  investmentAccountId String?
   householdId        String
   household          Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
   createdAt          DateTime  @default(now())

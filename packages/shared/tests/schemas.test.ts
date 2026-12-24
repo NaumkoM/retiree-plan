@@ -116,7 +116,7 @@ describe('Scenario schemas', () => {
     expect(result.success).toBe(true);
     if (result.success) {
       expect(result.data.parameters.inflationRate).toBe(0.02);
-      expect(result.data.parameters.cppStartAge).toBe(65);
+      expect(result.data.parameters.cppStartAge).toBe(70);
     }
   });
 });

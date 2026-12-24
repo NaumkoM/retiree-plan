@@ -26,6 +26,12 @@ export interface LevelIncomeOptions {
   trials?: number;
   stdDevReturn?: number;
   seed?: number;
+  /**
+   * Whether the income includes what goes to debt payments (default), or is what is left to live on
+   * after them. Compare ways of paying a debt down (ADR 0021) on what is left: otherwise the plan
+   * that pays the most interest looks best.
+   */
+  debtPayments?: 'included' | 'on-top';
 }
 
 /** Every amount is in today's dollars. */
@@ -34,9 +40,9 @@ export interface LevelIncomeResult {
   fromAge: number;
   chance: number;
   trials: number;
-  /** Yearly income after tax, or null when the plan falls short too often before any of it is spent. */
+  /** Yearly income after tax, on the basis `debtPayments` asks for, or null when the plan falls short too often before any of it is spent. */
   perYear: number | null;
-  /** What the plan itself spends in the first of those years, debt payments included. */
+  /** What the plan itself spends in the first of those years, on the same basis as `perYear`. */
   plannedPerYear: number;
   /** Every retirement year at the plan's own returns, living on this income. Empty when there is none. */
   years: PlanYear[];
@@ -81,6 +87,21 @@ function* highestAmount(livingOn: (perYear: number) => CashFlowInput, markets: n
   return low;
 }
 
+/** The plan spending `perYear` from an age on, with its debt payments still to pay as well. */
+function withSpendingFrom(plan: CashFlowInput, fromAge: number, perYear: number): CashFlowInput {
+  const { retirementIncome: _, ...rest } = plan;
+  const before = plan.expenseEntries?.length ? plan.expenseEntries : [{ annualAmount: plan.annualExpenses }];
+  return {
+    ...rest,
+    flexSpendingEnabled: false,
+    expenseEntries: [
+      ...before.map((e) => ({ ...e, endAge: Math.min(e.endAge ?? plan.endAge, fromAge - 1) })),
+      { annualAmount: perYear, startAge: fromAge },
+    ],
+    spendingPhases: [...(plan.spendingPhases ?? []).filter((p) => p.fromAge < fromAge), { fromAge, factor: 1 }],
+  };
+}
+
 /** Finds the highest level retirement income that lasts in `chance` of the market trials. */
 export function findLevelIncome(plan: CashFlowInput, options: LevelIncomeOptions = {}): LevelIncomeResult {
   const search = levelIncomeSearch(plan, options);
@@ -95,12 +116,15 @@ export function* levelIncomeSearch(plan: CashFlowInput, options: LevelIncomeOpti
   const trials = options.trials ?? DEFAULT_TRIALS;
   const fromAge = Math.max(plan.currentAge, plan.retirementAge);
   // The amount is the answer here, so nothing else may move it from year to year.
-  const livingOn = (perYear: number): CashFlowInput => ({ ...plan, flexSpendingEnabled: false, retirementIncome: perYear });
+  const livingOn = (perYear: number): CashFlowInput =>
+    options.debtPayments === 'on-top'
+      ? withSpendingFrom(plan, fromAge, perYear)
+      : { ...plan, flexSpendingEnabled: false, retirementIncome: perYear };
 
   const markets = marketTrials({ ...plan, trials, stdDevReturn: options.stdDevReturn, seed: options.seed ?? DEFAULT_SEED });
 
   const planned = runCashFlowProjection(plan).find((y) => y.age === fromAge);
-  const plannedPerYear = planned ? Math.round(planned.expenses * realFactor(plan, fromAge)) : 0;
+  const plannedPerYear = planned ? Math.round((options.debtPayments === 'on-top' ? planned.livingExpenses ?? 0 : planned.expenses) * realFactor(plan, fromAge)) : 0;
   const answer = { fromAge, chance, trials, plannedPerYear };
 
   // A tenth of the trials says roughly where the answer is, which saves most of the work.

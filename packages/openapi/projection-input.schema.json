@@ -478,6 +478,7 @@
             "rrsp-first",
             "tfsa-last",
             "non-reg-first",
+            "rrsp-then-tfsa",
             "proportional",
             "custom"
           ]
@@ -493,6 +494,10 @@
               "NON_REG"
             ]
           }
+        },
+        "retirementIncome": {
+          "type": "number",
+          "minimum": 0
         },
         "nonRegInitialAcb": {
           "type": "number",
@@ -540,6 +545,48 @@
               },
               "memberId": {
                 "type": "string"
+              },
+              "investment": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "costBasis": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "incomeYield": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "payouts": {
+                    "type": "string",
+                    "enum": [
+                      "reinvest",
+                      "repay-loan"
+                    ]
+                  },
+                  "whenSold": {
+                    "type": "string",
+                    "enum": [
+                      "repay-share",
+                      "keep-loan"
+                    ]
+                  },
+                  "sell": {
+                    "type": "string",
+                    "enum": [
+                      "with-savings",
+                      "last"
+                    ]
+                  }
+                },
+                "required": [
+                  "value"
+                ]
               }
             },
             "required": [
@@ -1113,6 +1160,7 @@
             "rrsp-first",
             "tfsa-last",
             "non-reg-first",
+            "rrsp-then-tfsa",
             "proportional",
             "custom"
           ]
@@ -1128,6 +1176,10 @@
               "NON_REG"
             ]
           }
+        },
+        "retirementIncome": {
+          "type": "number",
+          "minimum": 0
         },
         "nonRegInitialAcb": {
           "type": "number",
@@ -1175,6 +1227,48 @@
               },
               "memberId": {
                 "type": "string"
+              },
+              "investment": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "costBasis": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "incomeYield": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "payouts": {
+                    "type": "string",
+                    "enum": [
+                      "reinvest",
+                      "repay-loan"
+                    ]
+                  },
+                  "whenSold": {
+                    "type": "string",
+                    "enum": [
+                      "repay-share",
+                      "keep-loan"
+                    ]
+                  },
+                  "sell": {
+                    "type": "string",
+                    "enum": [
+                      "with-savings",
+                      "last"
+                    ]
+                  }
+                },
+                "required": [
+                  "value"
+                ]
               }
             },
             "required": [
