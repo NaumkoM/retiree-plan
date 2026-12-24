@@ -43,9 +43,9 @@ export const scenarioParametersSchema = z.object({
   annualExpenses: z.number().min(0).optional(),
   /**
    * What the household has to spend after tax in every retirement year, in today's dollars, in
-   * place of its recorded spending (ADR 0020). Debt payments come out of it.
+   * place of its recorded spending (ADR 0020). Debt payments come out of it. Null: its own spending.
    */
-  retirementIncome: z.number().min(0).optional(),
+  retirementIncome: z.number().min(0).nullable().optional(),
   flexSpendingEnabled: z.boolean().default(false),
   flexSpendingFloor: z.number().min(0).optional(),
   flexSpendingCeiling: z.number().min(0).optional(),
@@ -127,7 +127,7 @@ export const planChangesSchema = z.strictObject({
   cppStartAge: z.number().int().min(60).max(70).optional(),
   oasStartAge: z.number().int().min(65).max(70).optional(),
   withdrawalStrategy: z.enum(WITHDRAWAL_STRATEGY_IDS).exclude(['custom']).optional(),
-  retirementIncome: z.number().min(0).optional(),
+  retirementIncome: z.number().min(0).nullable().optional(),
   memberBenefitStarts: z.record(z.string(), z.strictObject(benefitStartsSchema.shape)).optional(),
   recordChanges: z.record(z.string(), z.strictObject(recordChangeSchema.shape)).optional(),
 });
