@@ -175,7 +175,7 @@ export class ProjectionsController {
     const normalized = {
       ...body,
       // Core field aliases
-      endAge: body.endAge ?? body.lifeExpectancy ?? 90,
+      endAge: body.endAge ?? body.lifeExpectancy ?? 100,
       annualExpenses: body.annualExpenses ?? body.annualExpensesInRetirement ?? 60_000,
       employmentIncome: body.employmentIncome ?? body.annualIncome ?? 0,
       nominalReturnRate: body.nominalReturnRate ?? body.expectedReturn ?? 0.06,

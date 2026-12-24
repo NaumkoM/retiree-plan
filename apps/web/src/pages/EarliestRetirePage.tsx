@@ -161,7 +161,7 @@ export function EarliestRetirePage() {
   const [selectedScenarioId, setSelectedScenarioId] = useState('');
   const [targetNW, setTargetNW] = useState(0);
   const [targetInput, setTargetInput] = useState('');
-  const [lifeExpectancy, setLifeExpectancy] = useState(90);
+  const [lifeExpectancy, setLifeExpectancy] = useState(100);
   const [sweepMin, setSweepMin] = useState(45);
   const [sweepMax, setSweepMax] = useState(72);
 
@@ -186,7 +186,7 @@ export function EarliestRetirePage() {
 
   useEffect(() => {
     if (!selectedScenario) return;
-    setLifeExpectancy(parseScenarioParameters(selectedScenario.parameters).lifeExpectancy ?? 90);
+    setLifeExpectancy(parseScenarioParameters(selectedScenario.parameters).lifeExpectancy ?? 100);
   }, [selectedScenario]);
 
   const primaryMember = primaryMemberOf<any>(household?.members ?? [], household?.primaryMemberId);

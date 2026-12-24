@@ -516,7 +516,7 @@ export function ProjectionsPage() {
             return (
               <BucketStrategyCard
                 currentAge={currentAge}
-                lifeExpectancyAge={p?.lifeExpectancy ?? 90}
+                lifeExpectancyAge={p?.lifeExpectancy ?? 100}
                 totalPortfolio={totalPortfolio}
                 annualExpenses={p?.annualExpenses ?? 60_000}
               />

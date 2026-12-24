@@ -95,7 +95,7 @@ export function WhatIfDrawer({ open, onClose, baselineInput, primaryMemberId, ba
   const [extraMonthlySavings, setExtraMonthlySavings] = useState(0);
   const [returnRateDeltaPct, setReturnRateDeltaPct] = useState(0);
   const [retirementAgeShift, setRetirementAgeShift] = useState(0);
-  const [lifeExpectancy, setLifeExpectancy] = useState(90);
+  const [lifeExpectancy, setLifeExpectancy] = useState(100);
 
   const { data, isRunning, run } = useProjectionWorker(300);
 
@@ -105,7 +105,7 @@ export function WhatIfDrawer({ open, onClose, baselineInput, primaryMemberId, ba
     setExtraMonthlySavings(0);
     setReturnRateDeltaPct(0);
     setRetirementAgeShift(0);
-    setLifeExpectancy(baselineInput?.endAge ?? 90);
+    setLifeExpectancy(baselineInput?.endAge ?? 100);
   }, [open, baselineInput?.endAge]);
 
   const baselineSeries = useMemo<NetWorthPoint[]>(() => {
@@ -177,7 +177,7 @@ export function WhatIfDrawer({ open, onClose, baselineInput, primaryMemberId, ba
   }, [baselineRetirementAge, baselineSeries, whatIfSeries]);
 
   const lifeExpectancyMarks = useMemo(() => {
-    const defaultEndAge = baselineInput?.endAge ?? 90;
+    const defaultEndAge = baselineInput?.endAge ?? 100;
     const unique = Array.from(new Set([75, defaultEndAge, 105])).sort((a, b) => a - b);
     return unique.map((value) => ({ value, label: `${value}` }));
   }, [baselineInput?.endAge]);
