@@ -190,7 +190,7 @@ export class HouseholdProjectionService {
       withdrawalStrategy: built.input.withdrawalStrategy,
       ...findLevelIncome(built.input, {
         chance,
-        trials: clampTrials(options.trials),
+        ...(options.trials != null ? { trials: clampTrials(options.trials) } : {}),
         stdDevReturn: built.parameters.volatility ?? 0.12,
       }),
     };

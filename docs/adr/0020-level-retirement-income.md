@@ -14,7 +14,7 @@ Three things about the plan also got in the way. Ages were always counted on the
 ## Decision
 
 - **`retirementIncome`** is a scenario parameter and a run's change (ADR 0018): what the household has to spend after tax in every retirement year, in today's dollars, in place of its recorded spending. Debt payments come out of it, so it stays level when a debt ends. Only the money that clears a debt early is on top. A survivor needs their usual share.
-- **`findLevelIncome`** finds the highest such income that lasts in 95% of the market trials, or another share. Every amount is tried on the same markets, and a trial that lasts at one amount lasts at every lower one, so most trials run only a few times. The seed is fixed: an unchanged plan gives the same answer.
+- **`findLevelIncome`** finds the highest such income that lasts in 95% of the market trials, or another share. Every amount is tried on the same markets, and a trial that lasts at one amount lasts at every lower one, so most trials run only once or twice. It uses 3,000 trials, since only the worst twentieth decide the answer; another set of markets moves it by one or two percent. The seed is fixed: an unchanged plan gives the same answer.
 - `POST /projections/household/:id/level-income` runs it on the stored plan, with `changes`, and stores nothing.
 - **`rrsp-then-tfsa`** is a new withdrawal order: cash, RRSP, non-registered, TFSA until anyone in the household is paid CPP or OAS; cash, TFSA, non-registered, RRSP from then on. RRIF minimums still come out. A run's changes can name an order.
 - **`Household.primaryMemberId`** is whose ages the plan counts in. Null, or someone since removed, means the higher earner, as before. `PUT /households/:id` sets it, and refuses fields it does not know.
