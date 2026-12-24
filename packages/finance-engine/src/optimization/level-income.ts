@@ -19,7 +19,7 @@ const DEFAULT_TRIALS = 3000;
 /** Asking again about an unchanged plan gives the same answer. */
 const DEFAULT_SEED = 42;
 /** Trials between pauses, a small fraction of a second's work. */
-const BATCH = 50;
+const BATCH = 10;
 
 export interface LevelIncomeOptions {
   /** Share of the market trials the income has to last in. Default 0.95. */

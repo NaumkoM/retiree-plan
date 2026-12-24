@@ -14,11 +14,14 @@ import {
   UnknownMoveError,
   withPlanChanges,
   type HouseholdProjection,
+  type LevelIncomeOptions,
 } from '@retiree-plan/finance-engine';
 import { planChangesSchema, survivorCaseSchema, type PlanChanges } from '@retiree-plan/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { checkProjectionInput } from './projection-contract';
 import { ProjectionsService } from './projections.service';
+import { RecentAnswers } from './recent-answers';
+import { waitingRoom } from './waiting-room';
 
 /**
  * One question about the stored plan: which scenario, what this run alone changes in it, and
@@ -55,6 +58,8 @@ export interface BuiltHouseholdProjection extends HouseholdProjection {
  */
 @Injectable()
 export class HouseholdProjectionService {
+  private readonly recent = new RecentAnswers();
+
   constructor(
     private prisma: PrismaService,
     private projections: ProjectionsService,
@@ -189,25 +194,29 @@ export class HouseholdProjectionService {
       throw new BadRequestException("debtPayments must be 'included' or 'on-top'.");
     }
     const built = await this.ask(householdId, userId, options);
-    const search = levelIncomeSearch(built.input, {
+    const search: LevelIncomeOptions = {
       chance,
       debtPayments,
       ...(options.trials != null ? { trials: clampTrials(options.trials) } : {}),
       stdDevReturn: built.parameters.volatility ?? 0.12,
+    };
+    const answer = await this.recent.get(['level-income', built.input, search], async () => {
+      const steps = levelIncomeSearch(built.input, search);
+      let step = steps.next();
+      while (!step.done) {
+        // This takes many seconds, so it steps aside while anything else is being answered.
+        await waitingRoom.quiet();
+        step = steps.next();
+      }
+      return step.value;
     });
-    let step = search.next();
-    while (!step.done) {
-      // This takes seconds, so other requests get their turn in between.
-      await new Promise<void>((resolve) => setImmediate(resolve));
-      step = search.next();
-    }
     return {
       scenario: built.scenario,
       excludedAccounts: built.excludedAccounts,
       primaryMemberId: built.primaryMemberId,
       changes: built.changes,
       withdrawalStrategy: built.input.withdrawalStrategy,
-      ...step.value,
+      ...answer,
     };
   }
 
@@ -225,12 +234,13 @@ export class HouseholdProjectionService {
     options: HouseholdQuestion & { trials?: number; seed?: number } = {},
   ) {
     const built = await this.ask(householdId, userId, options);
-    const result = this.projections.runMonteCarlo({
+    const question = {
       ...built.input,
       stdDevReturn: built.parameters.volatility ?? 0.12,
       trials: clampTrials(options.trials),
       ...(options.seed != null ? { seed: options.seed } : {}),
-    } as any);
+    } as any;
+    const result = await this.recent.get(['monte-carlo', question], () => this.projections.runMonteCarlo(question));
     return { scenario: built.scenario, excludedAccounts: built.excludedAccounts, inflationRate: built.input.inflationRate, ...result };
   }
 

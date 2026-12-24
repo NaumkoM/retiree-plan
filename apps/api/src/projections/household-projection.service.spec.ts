@@ -209,6 +209,21 @@ describe('HouseholdProjectionService', () => {
     await expect(service(found).levelIncome('h1', 'u1', { debtPayments: 'maybe' })).rejects.toBeInstanceOf(BadRequestException);
   });
 
+  it('answers for a saved plan from memory when the same changes were just tried', async () => {
+    const changes = { cppStartAge: 70, retirementAge: 60 };
+    const found = { ...household, scenarios: [...household.scenarios] };
+    const api = service(found);
+    const run = vi.spyOn(ProjectionsService.prototype, 'runMonteCarlo');
+    const tried = await api.monteCarlo('h1', 'u1', { scenarioId: 's1', trials: 100, changes });
+    found.scenarios[0] = { ...found.scenarios[0], parameters: JSON.stringify({ ...JSON.parse(found.scenarios[0].parameters), ...changes }) };
+    expect(await api.monteCarlo('h1', 'u1', { scenarioId: 's1', trials: 100 })).toEqual(tried);
+    expect(run).toHaveBeenCalledOnce();
+    await api.monteCarlo('h1', 'u1', { scenarioId: 's1', trials: 100, changes: { cppStartAge: 65 } });
+    expect(run).toHaveBeenCalledTimes(2);
+    run.mockRestore();
+    await expect(api.monteCarlo('h1', 'someone else', { trials: 100 })).rejects.toBeInstanceOf(NotFoundException);
+  });
+
   it('tries spending rules, says how they play out, and refuses ones it cannot follow', async () => {
     const changes = { spendingRules: { badMarkets: { cut: 0.1, below: 0.75 }, later: { cut: 0.15, fromAge: 75 } } };
     const plain = await service().levelIncome('h1', 'u1', { scenarioId: 's1', trials: 100 });
