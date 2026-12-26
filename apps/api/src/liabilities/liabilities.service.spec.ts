@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { HouseholdAccess } from '../access/household-access';
 import { LiabilitiesService } from './liabilities.service';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -17,7 +18,7 @@ function makePrisma() {
     },
     householdMember: {
       findFirst: vi.fn(async ({ where }: any) =>
-        members.find((m) => m.id === where.id && m.householdId === where.householdId) ?? null),
+        members.find((m) => m.id === where.id && m.householdId === where.household.id) ?? null),
     },
     account: {
       findFirst: vi.fn(async ({ where }: any) =>
@@ -44,7 +45,7 @@ describe('LiabilitiesService', () => {
 
   beforeEach(() => {
     prisma = makePrisma();
-    svc = new LiabilitiesService(prisma as unknown as PrismaService);
+    svc = new LiabilitiesService(prisma as unknown as PrismaService, new HouseholdAccess(prisma as unknown as PrismaService));
   });
 
   it('lists debts for the owner', async () => {

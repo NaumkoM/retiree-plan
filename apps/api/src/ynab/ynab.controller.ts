@@ -89,13 +89,14 @@ export class YnabController {
 
   @UseGuards(AuthGuard('jwt'))
   @Get('mappings')
-  async getMappings(@Query('householdId') householdId: string) {
-    return this.ynab.getMappings(householdId);
+  async getMappings(@Req() req: any, @Query('householdId') householdId: string) {
+    return this.ynab.getMappings(req.user.id, householdId);
   }
 
   @UseGuards(AuthGuard('jwt'))
   @Post('mappings')
   async upsertMapping(
+    @Req() req: any,
     @Body()
     body: {
       householdId: string;
@@ -107,6 +108,7 @@ export class YnabController {
     },
   ) {
     return this.ynab.upsertMapping(
+      req.user.id,
       body.householdId,
       body.ynabCategoryId,
       body.ynabCategoryName,
@@ -119,8 +121,8 @@ export class YnabController {
   @UseGuards(AuthGuard('jwt'))
   @Delete('mappings/:id')
   @HttpCode(204)
-  async deleteMapping(@Param('id') id: string) {
-    await this.ynab.deleteMapping(id);
+  async deleteMapping(@Req() req: any, @Param('id') id: string) {
+    await this.ynab.deleteMapping(req.user.id, id);
   }
 
   // ── Sync ───────────────────────────────────────────────────────────────────

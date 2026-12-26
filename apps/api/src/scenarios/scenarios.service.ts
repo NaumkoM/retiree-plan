@@ -1,34 +1,39 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { checkScenarioParameters } from '@retiree-plan/finance-engine';
+import { HouseholdAccess } from '../access/household-access';
 import { PrismaService } from '../prisma/prisma.service';
 
 @Injectable()
 export class ScenariosService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private readonly access: HouseholdAccess,
+  ) {}
 
-  async create(data: { name: string; description?: string; householdId: string; parameters: Record<string, unknown> }) {
+  async create(data: { name: string; description?: string; householdId: string; parameters: Record<string, unknown> }, userId: string) {
+    const householdId = await this.access.ownHousehold(data.householdId, userId);
     return this.prisma.scenario.create({
       data: {
         name: data.name,
         description: data.description,
-        householdId: data.householdId,
+        householdId,
         parameters: checked(data.parameters),
       },
     });
   }
 
-  async findByHousehold(householdId: string) {
+  async findByHousehold(householdId: string, userId: string) {
+    await this.access.ownHousehold(householdId, userId);
     return this.prisma.scenario.findMany({ where: { householdId } });
   }
 
-  async findOne(id: string) {
-    const scenario = await this.prisma.scenario.findUnique({ where: { id } });
-    if (!scenario) throw new NotFoundException('Scenario not found');
-    return scenario;
+  async findOne(id: string, userId: string) {
+    await this.access.ownRecord('scenario', id, userId);
+    return this.prisma.scenario.findUniqueOrThrow({ where: { id } });
   }
 
-  async update(id: string, data: { name?: string; description?: string; parameters?: Record<string, unknown> }) {
-    const stored = await this.findOne(id);
+  async update(id: string, data: { name?: string; description?: string; parameters?: Record<string, unknown> }, userId: string) {
+    const stored = await this.findOne(id, userId);
     const updateData: { name?: string; description?: string; parameters?: string } = {
       name: data.name,
       description: data.description,
@@ -39,8 +44,8 @@ export class ScenariosService {
     return this.prisma.scenario.update({ where: { id }, data: updateData });
   }
 
-  async remove(id: string) {
-    await this.findOne(id);
+  async remove(id: string, userId: string) {
+    await this.access.ownRecord('scenario', id, userId);
     return this.prisma.scenario.delete({ where: { id } });
   }
 }

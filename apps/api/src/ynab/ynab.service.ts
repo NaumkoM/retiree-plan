@@ -5,6 +5,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { HouseholdAccess } from '../access/household-access';
 import { PrismaService } from '../prisma/prisma.service';
 import { encryptToken, decryptToken, TokenDecryptionError } from '../crypto/token-cipher';
 
@@ -17,6 +18,7 @@ export class YnabService {
   constructor(
     private prisma: PrismaService,
     private config: ConfigService,
+    private readonly access: HouseholdAccess,
   ) {}
 
   // ── Personal Access Token ─────────────────────────────────────────────────
@@ -155,6 +157,7 @@ export class YnabService {
    * opening balance. Returns one entry per month from earliest transaction to today.
    */
   async getNetWorthHistory(userId: string, householdId: string) {
+    await this.access.ownHousehold(householdId, userId);
     const conn = await this.requireConnection(userId);
     if (!conn.budgetId) throw new NotFoundException('No budget selected');
 
@@ -220,11 +223,13 @@ export class YnabService {
 
   // ── Category Mappings ──────────────────────────────────────────────────────
 
-  async getMappings(householdId: string) {
+  async getMappings(userId: string, householdId: string) {
+    await this.access.ownHousehold(householdId, userId);
     return this.prisma.ynabCategoryMapping.findMany({ where: { householdId } });
   }
 
   async upsertMapping(
+    userId: string,
     householdId: string,
     ynabCategoryId: string,
     ynabCategoryName: string,
@@ -232,6 +237,7 @@ export class YnabService {
     startAge?: number | null,
     endAge?: number | null,
   ) {
+    await this.access.ownHousehold(householdId, userId);
     return this.prisma.ynabCategoryMapping.upsert({
       where: { householdId_ynabCategoryId: { householdId, ynabCategoryId } },
       create: { householdId, ynabCategoryId, ynabCategoryName, localCategory, startAge, endAge },
@@ -239,7 +245,8 @@ export class YnabService {
     });
   }
 
-  async deleteMapping(id: string) {
+  async deleteMapping(userId: string, id: string) {
+    await this.access.ownRecord('categoryMapping', id, userId);
     await this.prisma.ynabCategoryMapping.delete({ where: { id } });
   }
 
@@ -251,6 +258,7 @@ export class YnabService {
    * upserts an Expense row for the household for each mapped category.
    */
   async sync(userId: string, householdId: string): Promise<{ synced: number; skipped: number }> {
+    await this.access.ownHousehold(householdId, userId);
     const conn = await this.requireConnection(userId);
     if (!conn.budgetId) throw new NotFoundException('No budget selected — choose a budget first');
 
@@ -266,7 +274,7 @@ export class YnabService {
       }
     }
 
-    const mappings = await this.getMappings(householdId);
+    const mappings = await this.getMappings(userId, householdId);
     // Keyed by ynabCategoryId for fast lookup — preserves full mapping (including age range)
     const mappingMap = new Map(mappings.map((m) => [m.ynabCategoryId, m]));
 

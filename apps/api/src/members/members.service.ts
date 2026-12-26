@@ -1,4 +1,5 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
+import { HouseholdAccess } from '../access/household-access';
 import { PrismaService } from '../prisma/prisma.service';
 
 export interface CreateMemberDto {
@@ -26,9 +27,13 @@ export interface UpdateMemberDto {
 
 @Injectable()
 export class MembersService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private readonly access: HouseholdAccess,
+  ) {}
 
-  async create(data: CreateMemberDto) {
+  async create(data: CreateMemberDto, userId: string) {
+    const householdId = await this.access.ownHousehold(data.householdId, userId);
     return this.prisma.householdMember.create({
       data: {
         name: data.name,
@@ -47,30 +52,30 @@ export class MembersService {
         ...(data.cppExpectedBenefit !== undefined
           ? { cppExpectedBenefit: data.cppExpectedBenefit }
           : {}),
-        householdId: data.householdId,
+        householdId,
       },
       include: { incomeSources: true },
     });
   }
 
-  async findByHousehold(householdId: string) {
+  async findByHousehold(householdId: string, userId: string) {
+    await this.access.ownHousehold(householdId, userId);
     return this.prisma.householdMember.findMany({
       where: { householdId },
       include: { incomeSources: true },
     });
   }
 
-  async findOne(id: string) {
-    const member = await this.prisma.householdMember.findUnique({
+  async findOne(id: string, userId: string) {
+    await this.access.ownRecord('member', id, userId);
+    return this.prisma.householdMember.findUniqueOrThrow({
       where: { id },
       include: { incomeSources: true },
     });
-    if (!member) throw new NotFoundException('Member not found');
-    return member;
   }
 
-  async update(id: string, data: UpdateMemberDto) {
-    await this.findOne(id);
+  async update(id: string, data: UpdateMemberDto, userId: string) {
+    await this.access.ownRecord('member', id, userId);
     return this.prisma.householdMember.update({
       where: { id },
       data: {
@@ -97,8 +102,8 @@ export class MembersService {
     });
   }
 
-  async remove(id: string) {
-    await this.findOne(id);
+  async remove(id: string, userId: string) {
+    await this.access.ownRecord('member', id, userId);
     return this.prisma.householdMember.delete({ where: { id } });
   }
 }

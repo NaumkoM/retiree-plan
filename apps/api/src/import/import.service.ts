@@ -1,4 +1,5 @@
-import { Injectable, BadRequestException, ForbiddenException } from '@nestjs/common';
+import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
+import { HouseholdAccess } from '../access/household-access';
 import { PrismaService } from '../prisma/prisma.service';
 import { parseOFX, OFXAccountData } from './ofx-parser';
 
@@ -49,24 +50,10 @@ export interface MonarchPreviewResult {
 
 @Injectable()
 export class ImportService {
-  constructor(private prisma: PrismaService) {}
-
-  // ═══════════════════════════════════════════════════════════════════════════
-  // Access control
-  // ═══════════════════════════════════════════════════════════════════════════
-
-  /**
-   * Verify the given userId is a member of the household.
-   * Throws ForbiddenException if the household does not exist or the user is
-   * not a member — indistinguishable on purpose to avoid enumeration.
-   */
-  async assertHouseholdOwnership(userId: string, householdId: string): Promise<void> {
-    const row = await this.prisma.household.findFirst({
-      where: { id: householdId, userId },
-      select: { id: true },
-    });
-    if (!row) throw new ForbiddenException('You do not have access to this household');
-  }
+  constructor(
+    private prisma: PrismaService,
+    private readonly access: HouseholdAccess,
+  ) {}
 
   // ═══════════════════════════════════════════════════════════════════════════
   // OFX / QFX
@@ -109,6 +96,12 @@ export class ImportService {
     accountsToImport: ApplyOFXAccount[],
   ): Promise<OFXApplyResult> {
     if (!accountsToImport.length) throw new BadRequestException('No accounts to import');
+
+    for (const { skip, matchedLocalAccountId: id } of accountsToImport) {
+      if (!skip && id && !(await this.access.holds(householdId, 'account', id))) {
+        throw new NotFoundException('Account not found');
+      }
+    }
 
     let created = 0;
     let updated = 0;

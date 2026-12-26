@@ -1,4 +1,5 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
+import { HouseholdAccess } from '../access/household-access';
 import { PrismaService } from '../prisma/prisma.service';
 
 export interface CreateRealEstateDto {
@@ -28,34 +29,40 @@ export interface UpdateRealEstateDto {
 
 @Injectable()
 export class RealEstateService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly access: HouseholdAccess,
+  ) {}
 
-  async create(dto: CreateRealEstateDto) {
-    return this.prisma.realEstate.create({ data: dto });
+  async create(dto: CreateRealEstateDto, userId: string) {
+    const householdId = await this.access.ownHousehold(dto.householdId, userId);
+    return this.prisma.realEstate.create({
+      data: { ...this.access.storable('property', dto), householdId },
+    });
   }
 
-  async findByHousehold(householdId: string) {
+  async findByHousehold(householdId: string, userId: string) {
+    await this.access.ownHousehold(householdId, userId);
     return this.prisma.realEstate.findMany({
       where: { householdId },
       orderBy: { createdAt: 'asc' },
     });
   }
 
-  async findOne(id: string, householdId: string) {
-    const property = await this.prisma.realEstate.findFirst({
-      where: { id, householdId },
+  async findOne(id: string, userId: string) {
+    await this.access.ownRecord('property', id, userId);
+    return this.prisma.realEstate.findUniqueOrThrow({
+      where: { id },
     });
-    if (!property) throw new NotFoundException('Property not found');
-    return property;
   }
 
-  async update(id: string, householdId: string, dto: UpdateRealEstateDto) {
-    await this.findOne(id, householdId);
-    return this.prisma.realEstate.update({ where: { id }, data: dto });
+  async update(id: string, dto: UpdateRealEstateDto, userId: string) {
+    await this.access.ownRecord('property', id, userId);
+    return this.prisma.realEstate.update({ where: { id }, data: this.access.storable('property', dto) });
   }
 
-  async remove(id: string, householdId: string) {
-    await this.findOne(id, householdId);
+  async remove(id: string, userId: string) {
+    await this.access.ownRecord('property', id, userId);
     return this.prisma.realEstate.delete({ where: { id } });
   }
 }

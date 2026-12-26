@@ -1,6 +1,7 @@
 import { Controller, Get, Post, Put, Delete, Body, Param, UseGuards, BadRequestException } from '@nestjs/common';
 import { KNOWN_ACCOUNT_TYPES, isKnownAccountType } from '@retiree-plan/shared';
 import { AuthGuard } from '@nestjs/passport';
+import { CurrentUser } from '../auth/current-user.decorator';
 import { AccountsService } from './accounts.service';
 
 @Controller('accounts')
@@ -36,19 +37,19 @@ export class AccountsController {
       primaryPercentage?: number | null;
       secondaryPercentage?: number | null;
     }>;
-  }) {
+  }, @CurrentUser() user: { id: string }) {
     assertKnownType(body.type);
-    return this.accountsService.create(body);
+    return this.accountsService.create(body, user.id);
   }
 
   @Get('household/:householdId')
-  findByHousehold(@Param('householdId') householdId: string) {
-    return this.accountsService.findByHousehold(householdId);
+  findByHousehold(@Param('householdId') householdId: string, @CurrentUser() user: { id: string }) {
+    return this.accountsService.findByHousehold(householdId, user.id);
   }
 
   @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.accountsService.findOne(id);
+  findOne(@Param('id') id: string, @CurrentUser() user: { id: string }) {
+    return this.accountsService.findOne(id, user.id);
   }
 
   @Put(':id')
@@ -77,14 +78,14 @@ export class AccountsController {
       primaryPercentage?: number | null;
       secondaryPercentage?: number | null;
     }>;
-  }) {
+  }, @CurrentUser() user: { id: string }) {
     if (body.type !== undefined) assertKnownType(body.type);
-    return this.accountsService.update(id, body);
+    return this.accountsService.update(id, body, user.id);
   }
 
   @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.accountsService.remove(id);
+  remove(@Param('id') id: string, @CurrentUser() user: { id: string }) {
+    return this.accountsService.remove(id, user.id);
   }
 }
 

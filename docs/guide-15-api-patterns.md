@@ -108,20 +108,17 @@ export class HouseholdsService {
 
 ---
 
-## Security Pattern: Always Filter by `userId`
+## Security Pattern: Ask Whose Record It Is
 
-**This is the most important security rule in the API.** Every database query that returns user data must include `where: { userId }` or a relation that ensures the requesting user owns the data. Never query without user scope.
+**This is the most important security rule in the API.** Every read or write of household data starts with `HouseholdAccess` (`apps/api/src/access/household-access.ts`, [ADR 0028](adr/0028-one-check-of-whose-record-it-is.md)), with the signed-in user's id. It answers 404 for anything that isn't theirs.
 
 ```typescript
-// ✅ Correct — user can only access their own data
-const account = await this.prisma.account.findFirst({
-  where: { id, household: { userId } },
-});
+await this.access.ownHousehold(householdId, userId);          // before listing or adding
+await this.access.ownRecord('account', id, userId);           // before reading, changing or deleting one
+await this.access.holds(householdId, 'member', memberId);     // before pointing one record at another
 
-// ❌ Wrong — any authenticated user can see any account
-const account = await this.prisma.account.findFirst({
-  where: { id },
-});
+// Store only the record's own columns, never the request as it came.
+data: this.access.storable('account', body)
 ```
 
 NestJS's `@CurrentUser()` decorator extracts the authenticated user from the JWT payload. The `JwtAuthGuard` handles the cryptographic verification.
@@ -351,7 +348,7 @@ checkForRefresh() {
 1. Add the method to the appropriate service file (e.g. `scenarios.service.ts`)
 2. Add the route to the controller with the correct HTTP verb and path
 3. Add a DTO class if the endpoint accepts a request body with validation decorators
-4. Ensure the where clause includes `userId` scope for security
+4. Ask `HouseholdAccess` whose record it is before touching it
 
 **When adding a new Prisma model:**
 1. Add the model to `prisma/schema.prisma`
@@ -359,6 +356,7 @@ checkForRefresh() {
 3. Run `npx prisma generate` to regenerate the client
 4. Add the corresponding Zod schema in `packages/shared/src/schemas/`
 5. Create the NestJS module (controller + service) following the standard pattern
+6. If it belongs to a household, add it to the list in `access/household-access.ts` and to `household-access.spec.ts`
 
 **When the engine returns unexpected values:**
 - Check that `buildProjectionPayload` is correctly mapping all fields — a missing required field silently defaults to `0` or `undefined`
@@ -367,7 +365,7 @@ checkForRefresh() {
 
 **What NOT to do:**
 - Do not call Prisma directly in controllers — Prisma belongs in services
-- Do not omit `userId` from `where` clauses — this is a broken access control vulnerability
+- Do not read or write household data without asking `HouseholdAccess` first — this is a broken access control vulnerability
 - Do not add financial calculations to service methods — calculations belong in the engine
 - Do not use `findFirstOrThrow` without first checking user ownership — it has no userId filter
 - Do not use `@nestjs/config` environment variables for financial constants — they belong in `packages/shared/src/constants/`
