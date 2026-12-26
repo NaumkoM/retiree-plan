@@ -22,6 +22,8 @@ import { useAuth } from '../contexts/AuthContext';
 export function LoginPage() {
   const { login, register, mfaChallenge, verifyMfaLogin, cancelMfaLogin } = useAuth();
   const [tab, setTab] = useState(0);
+  // Shown only once the server says it takes new accounts: usually just the first one (ADR 0029).
+  const [signUpsOpen, setSignUpsOpen] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
@@ -52,6 +54,13 @@ export function LoginPage() {
         }
       })();
     }
+  }, []);
+
+  useEffect(() => {
+    fetch('/api/auth/sign-ups')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((answer) => setSignUpsOpen(answer?.open === true))
+      .catch(() => setSignUpsOpen(false));
   }, []);
 
   const refreshDataInfo = async () => {
@@ -150,7 +159,7 @@ export function LoginPage() {
             </Typography>
           </Box>
 
-          {!mfaChallenge && (
+          {!mfaChallenge && signUpsOpen && (
             <Tabs value={tab} onChange={(_, v) => setTab(v)} centered sx={{ mb: 3 }}>
               <Tab label="Sign In" />
               <Tab label="Register" />

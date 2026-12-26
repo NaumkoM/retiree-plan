@@ -10,6 +10,8 @@ services:
     environment:
       DATABASE_URL: file:/data/retiree-plan.db
       JWT_SECRET: ${JWT_SECRET:-change-me-in-production}
+      # New accounts are off once the first one exists (ADR 0029).
+      ALLOW_SIGN_UPS: ${ALLOW_SIGN_UPS:-false}
       PORT: 3000
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:5173}
     volumes:

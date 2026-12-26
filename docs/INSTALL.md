@@ -118,6 +118,7 @@ npm run dev:web   # Web only
 |---|---|---|---|
 | `DATABASE_URL` | Yes | `file:./data/retiree-plan.db` | Prisma database connection string |
 | `JWT_SECRET` | Yes | — | Secret key for signing JWT tokens. Use a long random string in production. |
+| `ALLOW_SIGN_UPS` | No | `false` | The first account can always be created. After that, `true` lets anyone who can reach the app create one. Turn it off again once you have added the person you wanted. |
 | `TOKEN_ENCRYPTION_KEY` | Yes | — | 32-byte key encoded as 64 hex chars for encrypting stored API tokens and MFA secrets. |
 | `PORT` | No | `3001` | API server port |
 | `CORS_ORIGIN` | No | `http://localhost:5173` | Allowed CORS origin for the frontend |

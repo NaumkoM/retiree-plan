@@ -82,6 +82,7 @@ async function ownersRecords() {
 beforeAll(async () => {
   process.env.DATABASE_URL = databaseUrl;
   process.env.JWT_SECRET = 'test-only';
+  process.env.ALLOW_SIGN_UPS = 'true';
   process.env.TOKEN_ENCRYPTION_KEY = '0'.repeat(64);
 
   const migrations = path.resolve(__dirname, '../../../../prisma/migrations');
@@ -104,6 +105,7 @@ beforeAll(async () => {
 }, 60_000);
 
 afterAll(async () => {
+  delete process.env.ALLOW_SIGN_UPS;
   await app?.close();
   rmSync(folder, { recursive: true, force: true });
 });

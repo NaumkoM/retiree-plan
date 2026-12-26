@@ -1,4 +1,4 @@
-import { Injectable, UnauthorizedException, ConflictException, BadRequestException } from '@nestjs/common';
+import { Injectable, UnauthorizedException, ConflictException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
@@ -19,7 +19,19 @@ export class AuthService {
     private jwtService: JwtService,
   ) {}
 
+  /**
+   * Whether anyone may create an account (ADR 0029). Only the first one, unless the person
+   * running the server opens it with ALLOW_SIGN_UPS=true.
+   */
+  async signUpsOpen(): Promise<boolean> {
+    if (process.env.ALLOW_SIGN_UPS === 'true') return true;
+    return (await this.prisma.user.findFirst({ select: { id: true } })) === null;
+  }
+
   async register(email: string, password: string, name?: string) {
+    if (!(await this.signUpsOpen())) {
+      throw new ForbiddenException('New accounts are turned off on this RetireePlan. Sign in with an existing one.');
+    }
     const normalised = email.trim().toLowerCase();
     const existing = await this.prisma.user.findUnique({ where: { email: normalised } });
     if (existing) {

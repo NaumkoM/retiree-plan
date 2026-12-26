@@ -28,12 +28,7 @@ describe('App', () => {
   it('shows login page when not authenticated', () => {
     renderApp('/');
     expect(screen.getByText('RetireePlan')).toBeInTheDocument();
-    // MUI Tabs renders "Sign In" as a button role
-    expect(screen.getByRole('tab', { name: /sign in/i })).toBeInTheDocument();
-  });
-
-  it('shows register tab on login page', () => {
-    renderApp('/login');
-    expect(screen.getByRole('tab', { name: /register/i })).toBeInTheDocument();
+    // Whether it also offers to register is the server's say: see LoginPage.test.tsx.
+    expect(screen.getByRole('button', { name: /sign in/i })).toBeInTheDocument();
   });
 });
