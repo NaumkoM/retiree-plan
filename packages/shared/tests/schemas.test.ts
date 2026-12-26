@@ -99,7 +99,7 @@ describe('Scenario schemas', () => {
       parameters: {
         retirementAge: 65,
         inflationRate: 0.02,
-        realReturnRate: 0.04,
+        expectedReturnRate: 0.04,
         cppStartAge: 65,
         oasStartAge: 65,
       },
@@ -107,16 +107,8 @@ describe('Scenario schemas', () => {
     expect(result.success).toBe(true);
   });
 
-  it('applies defaults for missing optional parameters', () => {
-    const result = createScenarioSchema.safeParse({
-      name: 'Defaults Test',
-      householdId: 'abc123',
-      parameters: {},
-    });
-    expect(result.success).toBe(true);
-    if (result.success) {
-      expect(result.data.parameters.inflationRate).toBe(0.02);
-      expect(result.data.parameters.cppStartAge).toBe(70);
-    }
+  it('fills nothing in, so the builder can say what it assumed', () => {
+    const result = createScenarioSchema.safeParse({ name: 'Defaults Test', householdId: 'abc123', parameters: {} });
+    expect(result.success && result.data.parameters).toEqual({});
   });
 });

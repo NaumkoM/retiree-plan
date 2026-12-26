@@ -32,5 +32,6 @@ export * from './insights/insights-engine.js';
 export * from './goals/goals-engine.js';
 export * from './goals/goal-funding.js';
 export * from './projection/household-input.js';
+export * from './projection/scenario-assumptions.js';
 export * from './projection/todays-dollars.js';
 export * from './projection/input-contract.js';

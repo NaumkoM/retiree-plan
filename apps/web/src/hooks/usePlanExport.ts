@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useApi } from './useApi';
-import { inTodaysDollars } from '@retiree-plan/finance-engine';
+import { inTodaysDollars, parseScenarioParameters } from '@retiree-plan/finance-engine';
 import { shortfallAgeOf, type HouseholdPlanAnswer } from './useHouseholdPlan';
 import type {
   RetirementPlanData,
@@ -166,11 +166,7 @@ export function usePlanExport(wanted: boolean): {
       })),
       scenarios: (hh.scenarios ?? []).map((s: any) => {
         const proj = scenarioProjections[s.id];
-        const p: Record<string, any> = (() => {
-          try {
-            return typeof s.parameters === 'string' ? JSON.parse(s.parameters) : (s.parameters ?? {});
-          } catch { return {}; }
-        })();
+        const p = parseScenarioParameters(s.parameters);
         const params: PdfScenarioParameters = {
           retirementAge: p.retirementAge,
           lifeExpectancy: p.lifeExpectancy,
@@ -178,7 +174,7 @@ export function usePlanExport(wanted: boolean): {
           expectedReturnRate: p.expectedReturnRate,
           cppStartAge: p.cppStartAge,
           oasStartAge: p.oasStartAge,
-          rrifConversionAge: p.rrifStartAge ?? p.rrifConversionAge,
+          rrifConversionAge: p.rrifStartAge,
           investSurplus: p.investSurplus,
           cashSavingsRate: p.cashSavingsRate,
           annualExpenses: proj?.expenseTotal ?? p.annualExpenses,

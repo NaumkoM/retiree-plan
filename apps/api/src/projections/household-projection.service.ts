@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import {
   backtestPlan,
   buildHouseholdProjection,
+  changeWithoutEffect,
   compareRetirementAges,
   levelIncomeSearch,
   findMaxSpending,
@@ -10,13 +11,14 @@ import {
   guardrailsOnPlan,
   inTodaysDollars,
   parseScenarioParameters,
+  SCENARIO_DEFAULTS,
   successWith,
   UnknownMoveError,
   withPlanChanges,
   type HouseholdProjection,
   type LevelIncomeOptions,
 } from '@retiree-plan/finance-engine';
-import { planChangesSchema, survivorCaseSchema, type PlanChanges } from '@retiree-plan/shared';
+import { planChangesSchema, survivorCaseSchema, type PlanChanges, type ScenarioParameters } from '@retiree-plan/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { checkProjectionInput } from './projection-contract';
 import { ProjectionsService } from './projections.service';
@@ -46,7 +48,7 @@ export interface HistoricalQuestion {
 /** A household's projection input for one scenario, with what it was built from. */
 export interface BuiltHouseholdProjection extends HouseholdProjection {
   scenario: { id: string; name: string } | null;
-  parameters: Record<string, any>;
+  parameters: ScenarioParameters;
   /** TFSA room of each member who has entered it, by member id. */
   tfsaRoom: Record<string, number>;
 }
@@ -97,10 +99,12 @@ export class HouseholdProjectionService {
       where: { householdId },
       orderBy: { category: 'asc' },
     });
-    if (changes) refuseUnknownRecords(changes, household.members, expenses, household.liabilities);
-
     const built = buildHouseholdProjection(household, parameters, expenses);
     if (!built) throw new BadRequestException('Add at least one household member before running a projection.');
+    const problem = changes && changeWithoutEffect(
+      changes, { members: household.members, expenses, liabilities: household.liabilities }, built.primaryMemberId,
+    );
+    if (problem) throw new BadRequestException(problem);
     return {
       ...built,
       scenario: scenario ? { id: scenario.id, name: scenario.name } : null,
@@ -198,7 +202,7 @@ export class HouseholdProjectionService {
       chance,
       debtPayments,
       ...(options.trials != null ? { trials: clampTrials(options.trials) } : {}),
-      stdDevReturn: built.parameters.volatility ?? 0.12,
+      stdDevReturn: built.parameters.volatility ?? SCENARIO_DEFAULTS.volatility,
     };
     const answer = await this.recent.get(['level-income', built.input, search], async () => {
       const steps = levelIncomeSearch(built.input, search);
@@ -236,7 +240,7 @@ export class HouseholdProjectionService {
     const built = await this.ask(householdId, userId, options);
     const question = {
       ...built.input,
-      stdDevReturn: built.parameters.volatility ?? 0.12,
+      stdDevReturn: built.parameters.volatility ?? SCENARIO_DEFAULTS.volatility,
       trials: clampTrials(options.trials),
       ...(options.seed != null ? { seed: options.seed } : {}),
     } as any;
@@ -253,7 +257,7 @@ export class HouseholdProjectionService {
     const built = await this.ask(householdId, userId, options);
     const score = this.projections.computeReadinessScore({
       ...built.input,
-      stdDevReturn: built.parameters.volatility ?? 0.12,
+      stdDevReturn: built.parameters.volatility ?? SCENARIO_DEFAULTS.volatility,
       ...(options.seed != null ? { seed: options.seed } : {}),
     } as any);
     return { scenario: built.scenario, excludedAccounts: built.excludedAccounts, ...score };
@@ -297,7 +301,7 @@ export class HouseholdProjectionService {
     return {
       scenario: built.scenario,
       excludedAccounts: built.excludedAccounts,
-      ...guardrailsOnPlan(built.input, { stdDevReturn: built.parameters.volatility ?? 0.12 }),
+      ...guardrailsOnPlan(built.input, { stdDevReturn: built.parameters.volatility ?? SCENARIO_DEFAULTS.volatility }),
     };
   }
 
@@ -330,30 +334,6 @@ export class HouseholdProjectionService {
       ...result,
       percentilesByYear: inTodaysDollars(result.percentilesByYear, built.input.inflationRate),
     };
-  }
-}
-
-/** An id that is not in the plan would change nothing, so the answer would not be the one asked for. */
-function refuseUnknownRecords(
-  changes: PlanChanges,
-  members: { id: string; incomeSources: { id: string }[] }[],
-  expenses: { id: string }[],
-  debts: { id: string; investmentAccountId?: string | null }[],
-) {
-  const people = new Set(members.map((m) => m.id));
-  if (Object.keys({ ...changes.memberRetirementAges, ...changes.memberBenefitStarts }).some((id) => !people.has(id))) {
-    throw new BadRequestException('changes names someone who is not in this household.');
-  }
-  const records = new Set([...members.flatMap((m) => m.incomeSources), ...expenses].map((record) => record.id));
-  if (Object.keys(changes.recordChanges ?? {}).some((id) => !records.has(id))) {
-    throw new BadRequestException('changes names an income or expense that is not in this household.');
-  }
-  for (const [id, plan] of Object.entries(changes.loanPlans ?? {})) {
-    const debt = debts.find((d) => d.id === id);
-    if (!debt) throw new BadRequestException('changes names a debt that is not in this household.');
-    if (!debt.investmentAccountId && (plan.payouts || plan.whenSold || plan.sell)) {
-      throw new BadRequestException('Link the debt to the account it bought before choosing what happens to that account.');
-    }
   }
 }
 

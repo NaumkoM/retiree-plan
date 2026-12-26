@@ -174,14 +174,11 @@ async function main() {
   const baseParams = {
     retirementAge: 65,
     lifeExpectancy: 92,
-    expectedReturn: 0.06,
+    expectedReturnRate: 0.06,
     inflationRate: 0.025,
     volatility: 0.12,
     equityFraction: 0.6,
     annualExpenses: 72_800,
-    province: 'ON',
-    annualSavings: 54_000,
-    equityAllocation: 60,
   };
 
   const scenarios = [
@@ -197,14 +194,14 @@ async function main() {
       name:        'Early Retirement',
       description: 'Retire at 60 with reduced spending',
       householdId: IDS.household,
-      parameters:  JSON.stringify({ ...baseParams, retirementAge: 60, annualExpenses: 65_000, equityFraction: 0.7, expectedReturn: 0.065 }),
+      parameters:  JSON.stringify({ ...baseParams, retirementAge: 60, annualExpenses: 65_000, equityFraction: 0.7, expectedReturnRate: 0.065 }),
     },
     {
       id:          IDS.scenConservative,
       name:        'Conservative',
       description: 'Late retirement at 68, bonds-heavy, low return assumption',
       householdId: IDS.household,
-      parameters:  JSON.stringify({ ...baseParams, retirementAge: 68, expectedReturn: 0.045, volatility: 0.08, equityFraction: 0.40, annualExpenses: 68_000 }),
+      parameters:  JSON.stringify({ ...baseParams, retirementAge: 68, expectedReturnRate: 0.045, volatility: 0.08, equityFraction: 0.40, annualExpenses: 68_000 }),
     },
   ];
   for (const scn of scenarios) {

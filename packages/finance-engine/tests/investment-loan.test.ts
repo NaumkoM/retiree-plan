@@ -4,7 +4,8 @@ import { runCashFlowProjection, type CashFlowInput, type LiabilityEntry } from '
 import {
   openInvestmentLoan, sellForSpending, spendableFrom, stepInvestmentLoan, type LoanInvestment,
 } from '../src/projection/investment-loan.js';
-import { buildHouseholdProjection, withPlanChanges } from '../src/projection/household-input.js';
+import { buildHouseholdProjection } from '../src/projection/household-input.js';
+import { withPlanChanges } from '../src/projection/scenario-assumptions.js';
 import { findLevelIncome } from '../src/optimization/level-income.js';
 import { findNextMoves } from '../src/optimization/next-moves.js';
 

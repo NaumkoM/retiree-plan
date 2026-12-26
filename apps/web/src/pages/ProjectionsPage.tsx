@@ -32,10 +32,7 @@ interface MonteCarloResult {
   percentilesByYear: MonteCarloPercentiles[];
 }
 
-function parseParams(s: Scenario) {
-  try { return typeof s.parameters === 'string' ? JSON.parse(s.parameters) : s.parameters; }
-  catch { return {}; }
-}
+const parseParams = (s: Scenario) => parseScenarioParameters(s.parameters);
 
 function exportCsv(data: ProjectionYear[]) {
   const header = 'Year,Age,RRSP,TFSA,Non-Reg,Net Worth,Total Income,Expenses,Tax,Net Cash Flow';
@@ -55,7 +52,7 @@ function exportCsv(data: ProjectionYear[]) {
 import type { WaterfallYear } from '../components/charts/WaterfallChart';
 import { calcAge } from '../utils/age';
 import { bucketAccounts } from '@retiree-plan/shared';
-import { inTodaysDollars, primaryMemberOf, PROJECTION_DEFAULTS } from '@retiree-plan/finance-engine';
+import { inTodaysDollars, parseScenarioParameters, primaryMemberOf, PROJECTION_DEFAULTS, SCENARIO_DEFAULTS } from '@retiree-plan/finance-engine';
 import { buildProjectionPayload } from '../utils/buildProjectionPayload';
 
 function WaterfallSection({
@@ -226,7 +223,7 @@ export function ProjectionsPage() {
     if (!payload) { setRunError('Select a scenario first.'); return; }
     const scenario = scenarios?.find((s) => s.id === selectedScenarioId);
     const p = parseParams(scenario ?? { id: '', name: '', parameters: '{}' });
-    runMC.mutate({ ...payload, volatility: p.volatility ?? 0.12, numSimulations: 1000, seed: 42 });
+    runMC.mutate({ ...payload, volatility: p.volatility ?? SCENARIO_DEFAULTS.volatility, numSimulations: 1000, seed: 42 });
   };
 
   const isRunning = runProjection.isPending || runMC.isPending;
@@ -238,7 +235,7 @@ export function ProjectionsPage() {
     const p = parseParams(scenario);
     const markers: ChartMilestone[] = [
       { age: p.retirementAge ?? 65, label: 'Retire', color: '#FF9800', type: 'event' },
-      { age: p.rrifStartAge ?? 71,  label: 'RRIF',   color: '#9C27B0', type: 'event' },
+      { age: p.rrifStartAge ?? SCENARIO_DEFAULTS.rrifStartAge,  label: 'RRIF',   color: '#9C27B0', type: 'event' },
     ];
     const cppAge = p.cppStartAge ?? PROJECTION_DEFAULTS.cppStartAge;
     const oasAge = p.oasStartAge ?? PROJECTION_DEFAULTS.oasStartAge;
