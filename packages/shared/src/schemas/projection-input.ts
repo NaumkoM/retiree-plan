@@ -35,6 +35,7 @@ export const expenseEntrySchema = z.object({
   startAge: age.optional(),
   endAge: age.optional(),
   indexToInflation: z.boolean().optional(),
+  onTopOfIncome: z.boolean().optional(),
 });
 
 export const loanInvestmentSchema = z.object({

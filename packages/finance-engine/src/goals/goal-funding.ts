@@ -5,7 +5,8 @@
  * only when every year is still paid for. Later goals get what the earlier ones left.
  */
 import { firstShortfallYearIndex, runCashFlowProjection, type CashFlowInput } from '../projection/cash-flow.js';
-import { outcomeOf, spendingFactorAt, withLowerReturns } from '../optimization/plan-outcome.js';
+import { atFullSpending, withCost } from '../projection/retirement-spending.js';
+import { outcomeOf, realFactor, withLowerReturns } from '../optimization/plan-outcome.js';
 
 /** A stored goal. Amounts are in today's dollars. */
 export interface PlannedGoal {
@@ -57,24 +58,10 @@ interface Commitments {
   legacy: number;
 }
 
-function withExpense(input: CashFlowInput, annualAmount: number, startAge: number, endAge: number): CashFlowInput {
-  // Spending phases apply to every expense, and a goal's amount is already what it costs.
-  const factor = spendingFactorAt(input.spendingPhases, startAge);
-  return {
-    ...input,
-    expenseEntries: [
-      ...(input.expenseEntries?.length ? input.expenseEntries : [{ annualAmount: input.annualExpenses }]),
-      { annualAmount: factor > 0 ? annualAmount / factor : annualAmount, startAge, endAge },
-    ],
-  };
-}
-
 /** What the plan already spends on living at an age, in today's dollars. */
-function plannedSpendingAt(input: CashFlowInput, age: number): number {
-  const entries = input.expenseEntries?.length ? input.expenseEntries : [{ annualAmount: input.annualExpenses }];
-  return spendingFactorAt(input.spendingPhases, age) * entries
-    .filter((e) => age >= (e.startAge ?? 0) && age <= (e.endAge ?? input.endAge))
-    .reduce((sum, e) => sum + e.annualAmount, 0);
+function plannedLivingAt(input: CashFlowInput, age: number): number {
+  const year = runCashFlowProjection({ ...input, endAge: Math.max(age, input.currentAge) }).at(-1);
+  return year ? (year.livingExpenses ?? year.expenses) * realFactor(input, age) : 0;
 }
 
 const isOneTime = (goal: PlannedGoal) => goal.category !== 'retirement' && goal.category !== 'legacy';
@@ -85,11 +72,11 @@ function take(on: Commitments, goal: PlannedGoal, amount: number, atAge?: number
   if (goal.category === 'legacy') return { ...on, legacy: on.legacy + amount };
   if (goal.category === 'retirement') {
     const from = Math.max(input.currentAge, goal.targetAge ?? input.retirementAge);
-    const extra = Math.max(0, amount - plannedSpendingAt(input, from));
-    return extra > 0 ? { ...on, input: withExpense(input, extra, from, input.endAge) } : on;
+    const extra = Math.max(0, amount - plannedLivingAt(input, from));
+    return extra > 0 ? { ...on, input: withCost(input, extra, from, input.endAge) } : on;
   }
   const age = atAge ?? Math.max(input.currentAge, goal.targetAge!);
-  return { ...on, input: withExpense(input, amount, age, age) };
+  return { ...on, input: withCost(input, amount, age, age) };
 }
 
 function fits({ input, legacy }: Commitments): boolean {
@@ -126,7 +113,7 @@ const rank = (goal: PlannedGoal) => (goal.priority === 'essential' ? 0 : 1);
 export function fundGoals(plan: CashFlowInput, goals: readonly PlannedGoal[]): GoalFundingResult {
   // Flexible spending would smooth a one-time cost away instead of paying for it, and spending rules
   // (ADR 0022) would cut it. Goals are asked of the plan at its full spending.
-  let on: Commitments = { input: { ...plan, flexSpendingEnabled: false, spendingRules: undefined }, legacy: 0 };
+  let on: Commitments = { input: atFullSpending(plan), legacy: 0 };
   const leftWith = ({ input }: Commitments) => outcomeOf(input, runCashFlowProjection(input)).afterTaxEstate;
   const planRunsShortAt = outcomeOf(on.input, runCashFlowProjection(on.input)).firstShortfallAge;
 

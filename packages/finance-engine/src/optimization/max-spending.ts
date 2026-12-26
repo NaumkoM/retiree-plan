@@ -6,7 +6,8 @@
  * lasts. Answers for level spending and for spending more early on.
  */
 import { runCashFlowProjection, type CashFlowInput, type SpendingPhase } from '../projection/cash-flow.js';
-import { outcomeOf, planYears, realFactor, spendingFactorAt, withLongerLife, withLowerReturns, type PlanYear } from './plan-outcome.js';
+import { retiredFrom, withSpendingShape } from '../projection/retirement-spending.js';
+import { outcomeOf, planYears, realFactor, withLongerLife, withLowerReturns, type PlanYear } from './plan-outcome.js';
 
 export type SpendingShape = 'level' | 'more-early';
 
@@ -52,24 +53,6 @@ export interface MaxSpendingResult {
   answers: SpendingAnswer[];
 }
 
-/** The plan with retirement spending following a shape, `scale` times its full amount. */
-function spendingAt(plan: CashFlowInput, from: number, shape: SpendingShape, scale: number): CashFlowInput {
-  const steps = SHAPES[shape];
-  // Someone already past a step is spending the lower amount now, so the rest is relative to it.
-  const start = spendingFactorAt(steps, from);
-  return {
-    ...plan,
-    // The amount is the answer here, so nothing else may move it from year to year.
-    flexSpendingEnabled: false,
-    spendingRules: undefined,
-    spendingPhases: [
-      ...(plan.spendingPhases ?? []).filter((p) => p.fromAge < from),
-      { fromAge: from, factor: scale },
-      ...steps.filter((s) => s.fromAge > from).map((s) => ({ fromAge: s.fromAge, factor: (scale * s.factor) / start })),
-    ],
-  };
-}
-
 /** Whether spending from `from` on is always paid for and enough is left at the end. */
 function lasts(input: CashFlowInput, from: number, leaveBehind: number): boolean {
   const years = runCashFlowProjection(input);
@@ -98,7 +81,7 @@ function largestScale(works: (scale: number) => boolean): number {
 /** Finds the most the household can spend in retirement, for each spending shape. */
 export function findMaxSpending(plan: CashFlowInput, options: MaxSpendingOptions = {}): MaxSpendingResult {
   const leaveBehind = Math.max(0, options.leaveBehind ?? 0);
-  const from = Math.max(plan.currentAge, plan.retirementAge);
+  const from = retiredFrom(plan);
   const living = (years: ReturnType<typeof runCashFlowProjection>, age: number) => {
     const year = years.find((y) => y.age === age);
     return year ? Math.round((year.livingExpenses ?? year.expenses) * realFactor(plan, age)) : 0;
@@ -107,13 +90,13 @@ export function findMaxSpending(plan: CashFlowInput, options: MaxSpendingOptions
   const planned = runCashFlowProjection(plan);
   const short = planned.find((y) => y.age < from && y.netCashFlow < -1);
   // What scaling starts from: the plan's spending with no phases applied in retirement.
-  const full = living(runCashFlowProjection(spendingAt(plan, from, 'level', 1)), from);
+  const full = living(runCashFlowProjection(withSpendingShape(plan, from, SHAPES.level, 1)), from);
 
   const solve = (input: CashFlowInput, shape: SpendingShape) =>
-    largestScale((scale) => lasts(spendingAt(input, from, shape, scale), from, leaveBehind));
+    largestScale((scale) => lasts(withSpendingShape(input, from, SHAPES[shape], scale), from, leaveBehind));
 
   const answers = full <= 0 ? [] : (Object.keys(SHAPES) as SpendingShape[]).map((shape): SpendingAnswer => {
-    const input = spendingAt(plan, from, shape, solve(plan, shape));
+    const input = withSpendingShape(plan, from, SHAPES[shape], solve(plan, shape));
     const years = runCashFlowProjection(input);
     return {
       shape,

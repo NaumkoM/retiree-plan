@@ -4,12 +4,12 @@
  */
 import type { ProjectionYear } from '@retiree-plan/shared';
 import { firstShortfallYearIndex, prepareProjection, resolveReturnRate, runCashFlowProjection, type CashFlowInput } from '../projection/cash-flow.js';
+import { retiredFrom, withRetirementSpending } from '../projection/retirement-spending.js';
 import { inTodaysDollars } from '../projection/todays-dollars.js';
 import { mulberry32, normalRandom, runMonteCarloSimulation } from './monte-carlo.js';
 
 /** Every account together, before debts. */
 const savingsOf = (y: ProjectionYear) => y.rrspBalance + y.tfsaBalance + y.nonRegBalance + (y.cashBalance ?? 0);
-const retiredFrom = (plan: CashFlowInput) => Math.max(plan.currentAge, plan.retirementAge);
 
 // ─── Past markets ────────────────────────────────────────────────────────────
 
@@ -215,21 +215,6 @@ export const MARKET_ASSUMPTIONS = {
   stocks: { returnRate: 0.07, stdDev: 0.16 },
   bonds: { returnRate: 0.03, stdDev: 0.05 },
 } as const;
-
-/** The plan with everything spent from retirement on multiplied by `share`. */
-export function withRetirementSpending(plan: CashFlowInput, share: number): CashFlowInput {
-  const from = retiredFrom(plan);
-  const phases = [...(plan.spendingPhases ?? [])].sort((a, b) => a.fromAge - b.fromAge);
-  const inEffect = phases.filter((p) => p.fromAge <= from).at(-1)?.factor ?? 1;
-  return {
-    ...plan,
-    spendingPhases: [
-      ...phases.filter((p) => p.fromAge < from),
-      { fromAge: from, factor: inEffect * share },
-      ...phases.filter((p) => p.fromAge > from).map((p) => ({ ...p, factor: p.factor * share })),
-    ],
-  };
-}
 
 /**
  * How often the plan is paid for, in percent, with other retirement spending and one share of
