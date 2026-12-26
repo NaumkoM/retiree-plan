@@ -15,6 +15,7 @@ import {
   type CashFlowInput,
   type MemberDescriptor,
 } from '../projection/cash-flow.js';
+import { retiredFrom, retirementSpendingShare, retirementSpendingTimes, spendingSetFor } from '../projection/retirement-spending.js';
 import { calculateTotalTax } from '../tax/canadian-tax.js';
 import { isWork, withRetirementAge } from './retirement-age.js';
 import {
@@ -192,12 +193,7 @@ const ORDER_NAMES: Record<Exclude<WithdrawalStrategyId, 'custom'>, [title: strin
 
 /** Half a year of the stored plan's spending, which stays in cash. */
 function cashReserve(input: CashFlowInput): number {
-  const spending = input.expenseEntries?.length
-    ? input.expenseEntries
-        .filter((e) => input.currentAge >= (e.startAge ?? 0) && input.currentAge <= (e.endAge ?? input.endAge))
-        .reduce((sum, e) => sum + e.annualAmount, 0)
-    : input.annualExpenses;
-  return spending * RESERVE_YEARS;
+  return spendingSetFor(input, input.currentAge) * RESERVE_YEARS;
 }
 
 const spareCash = (input: CashFlowInput) => Math.max(0, (input.cashBalance ?? 0) - cashReserve(input));
@@ -411,27 +407,16 @@ const KINDS: Record<string, MoveKind> = {
   spend: {
     lifestyle: true,
     candidates(input, { plan }) {
-      const share = spendingShare(input, plan);
+      const share = Math.round(retirementSpendingShare(input, plan) * 100);
       return share > 70 ? [`${HOUSEHOLD}:${share - SPENDING_STEP}`] : [];
     },
     apply(input, _subject, value, { plan }) {
       const percent = inRange(value, 50, 99);
       if (percent == null) return null;
-      const from = Math.max(input.currentAge, plan.retirementAge);
-      const phases = plan.spendingPhases ?? [];
-      const inEffect = [...phases].sort((a, b) => b.fromAge - a.fromAge).find((p) => p.fromAge <= from)?.factor ?? 1;
-      const cut = percent / 100;
       return {
-        input: {
-          ...input,
-          spendingPhases: [
-            ...phases.filter((p) => p.fromAge < from),
-            { fromAge: from, factor: inEffect * cut },
-            ...phases.filter((p) => p.fromAge > from).map((p) => ({ ...p, factor: p.factor * cut })),
-          ],
-        },
+        input: { ...input, ...retirementSpendingTimes(plan, percent / 100) },
         title: `Spend ${100 - percent}% less in retirement`,
-        detail: `Lowers every year's spending from age ${from} by ${100 - percent}% of the plan.`,
+        detail: `Lowers every year's spending from age ${retiredFrom(plan)} by ${100 - percent}% of the plan.`,
       };
     },
   },
@@ -445,15 +430,6 @@ function worksUntilRetirement(m: MemberDescriptor, input: CashFlowInput): boolea
       && incomeSourceEndAge(src, stop, input.endAge) >= stop - 1
       && (src.startAge ?? 0) < stop,
   );
-}
-
-/** Retirement spending as a percentage of the stored plan's. */
-function spendingShare(input: CashFlowInput, plan: CashFlowInput): number {
-  const from = Math.max(input.currentAge, plan.retirementAge);
-  const factor = (phases: CashFlowInput['spendingPhases']) =>
-    [...(phases ?? [])].sort((a, b) => b.fromAge - a.fromAge).find((p) => p.fromAge <= from)?.factor ?? 1;
-  const before = factor(plan.spendingPhases);
-  return before > 0 ? Math.round((factor(input.spendingPhases) / before) * 100) : 0;
 }
 
 /** Splits `kind:subject:value`. The subject may be any id, so only the ends are fixed. */

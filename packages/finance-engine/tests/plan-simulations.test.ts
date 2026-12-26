@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { runCashFlowProjection, type CashFlowInput } from '../src/projection/cash-flow.js';
 import { inTodaysDollars } from '../src/projection/todays-dollars.js';
-import { backtestPlan, guardrailsOnPlan, successWith, withRetirementSpending } from '../src/simulation/plan-simulations.js';
+import { backtestPlan, guardrailsOnPlan, successWith } from '../src/simulation/plan-simulations.js';
+import { withRetirementSpending } from '../src/projection/retirement-spending.js';
 import { compareRetirementAges, withRetirementAge } from '../src/optimization/retirement-age.js';
 
 const plan: CashFlowInput = {

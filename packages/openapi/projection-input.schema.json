@@ -263,6 +263,9 @@
               },
               "indexToInflation": {
                 "type": "boolean"
+              },
+              "onTopOfIncome": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -994,6 +997,9 @@
                 "maximum": 130
               },
               "indexToInflation": {
+                "type": "boolean"
+              },
+              "onTopOfIncome": {
                 "type": "boolean"
               }
             },

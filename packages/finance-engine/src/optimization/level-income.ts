@@ -7,6 +7,7 @@
  */
 import type { ProjectionYear } from '@retiree-plan/shared';
 import { firstShortfallYearIndex, prepareProjection, runCashFlowProjection, type CashFlowInput } from '../projection/cash-flow.js';
+import { retiredFrom, withLevelIncome, withLivingCosts } from '../projection/retirement-spending.js';
 import { marketTrials } from '../simulation/monte-carlo.js';
 import { outcomeOf, planYears, realFactor, type PlanYear } from './plan-outcome.js';
 
@@ -179,21 +180,6 @@ function* everyMarket(input: CashFlowInput, markets: number[][], fromAge: number
   return { lasted, outcome: tally.result() };
 }
 
-/** The plan spending `perYear` from an age on, with its debt payments still to pay as well. */
-function withSpendingFrom(plan: CashFlowInput, fromAge: number, perYear: number): CashFlowInput {
-  const { retirementIncome: _, ...rest } = plan;
-  const before = plan.expenseEntries?.length ? plan.expenseEntries : [{ annualAmount: plan.annualExpenses }];
-  return {
-    ...rest,
-    flexSpendingEnabled: false,
-    expenseEntries: [
-      ...before.map((e) => ({ ...e, endAge: Math.min(e.endAge ?? plan.endAge, fromAge - 1) })),
-      { annualAmount: perYear, startAge: fromAge },
-    ],
-    spendingPhases: [...(plan.spendingPhases ?? []).filter((p) => p.fromAge < fromAge), { fromAge, factor: 1 }],
-  };
-}
-
 /** Finds the highest level retirement income that lasts in `chance` of the market trials. */
 export function findLevelIncome(plan: CashFlowInput, options: LevelIncomeOptions = {}): LevelIncomeResult {
   const search = levelIncomeSearch(plan, options);
@@ -206,12 +192,12 @@ export function findLevelIncome(plan: CashFlowInput, options: LevelIncomeOptions
 export function* levelIncomeSearch(plan: CashFlowInput, options: LevelIncomeOptions = {}): Generator<void, LevelIncomeResult> {
   const chance = options.chance ?? DEFAULT_CHANCE;
   const trials = options.trials ?? DEFAULT_TRIALS;
-  const fromAge = Math.max(plan.currentAge, plan.retirementAge);
+  const fromAge = retiredFrom(plan);
   // The amount is the answer here, so nothing else may move it from year to year.
   const livingOn = (perYear: number): CashFlowInput =>
     options.debtPayments === 'on-top'
-      ? withSpendingFrom(plan, fromAge, perYear)
-      : { ...plan, flexSpendingEnabled: false, retirementIncome: perYear };
+      ? withLivingCosts(plan, fromAge, perYear)
+      : withLevelIncome(plan, perYear);
 
   const markets = marketTrials({ ...plan, trials, stdDevReturn: options.stdDevReturn, seed: options.seed ?? DEFAULT_SEED });
 
