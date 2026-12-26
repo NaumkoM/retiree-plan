@@ -22,6 +22,8 @@ export default defineConfig({
   webServer: [
     {
       command: 'cd .. && npm run dev:api',
+      // The household tests each create an account.
+      env: { ALLOW_SIGN_UPS: 'true' },
       url: 'http://localhost:3000/api/health',
       reuseExistingServer: !process.env.CI,
       timeout: 30_000,

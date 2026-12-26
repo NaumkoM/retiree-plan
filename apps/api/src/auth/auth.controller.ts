@@ -14,6 +14,12 @@ import {
 export class AuthController {
   constructor(private authService: AuthService) {}
 
+  /** Asked by the sign-in page, before anyone is signed in. */
+  @Get('sign-ups')
+  async signUps() {
+    return { open: await this.authService.signUpsOpen() };
+  }
+
   @Post('register')
   async register(@Body() body: RegisterRequestDto) {
     return this.authService.register(body.email, body.password, body.name);

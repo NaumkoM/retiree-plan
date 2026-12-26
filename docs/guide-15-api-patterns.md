@@ -130,7 +130,7 @@ NestJS's `@CurrentUser()` decorator extracts the authenticated user from the JWT
 **File:** `apps/api/src/auth/`
 
 JWT-based authentication:
-1. `POST /auth/register` — Creates `User` record, returns JWT access token
+1. `POST /auth/register` — Creates `User` record, returns JWT access token. Refused with 403 once an account exists, unless `ALLOW_SIGN_UPS=true` ([ADR 0029](adr/0029-sign-ups-close-after-the-first-account.md))
 2. `POST /auth/login` — Validates credentials, returns JWT access token
 3. `POST /auth/refresh` — Accepts refresh token, returns new access token
 
