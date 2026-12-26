@@ -1,9 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { calculateTotalTax, ontarioHealthPremium } from '../src/tax/canadian-tax.js';
-import {
-  runCashFlowProjection,
-  taxMembersWithPensionSplitting,
-} from '../src/projection/cash-flow.js';
+import { runCashFlowProjection } from '../src/projection/cash-flow.js';
+import { taxMembersWithPensionSplitting } from '../src/projection/household-tax.js';
 
 // A worker on a steady real salary, so the only thing that moves the tax
 // from year to year is inflation.

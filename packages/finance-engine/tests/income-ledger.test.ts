@@ -1,44 +1,52 @@
 import { describe, it, expect } from 'vitest';
-import {
-  householdTaxableIncome,
-  memberIncome,
-  memberLine,
-  memberTaxableIncome,
-  runCashFlowProjection,
-  sharedLine,
-} from '../src/projection/cash-flow.js';
+import { runCashFlowProjection } from '../src/projection/cash-flow.js';
+import { memberLine, prepareTaxYear, provinceAt, sharedLine, WHOLE_HOUSEHOLD, type TaxPayer } from '../src/projection/household-tax.js';
+import { calculateTaxOwed } from '../src/tax/canadian-tax.js';
 
-describe('income ledger', () => {
+describe('a year of household tax', () => {
   const shares = { a: 0.6, b: 0.4 };
   const lines = [
-    memberLine('employment', 150_000, { a: 100_000, b: 50_000 }),
+    memberLine('other', 150_000, { a: 100_000, b: 50_000 }),
     sharedLine('rrspWithdrawal', 20_000, shares),
     sharedLine('rrspDeduction', -10_000, shares),
     sharedLine('capitalGain', 5_000, shares),
   ];
+  const person = (id: string, more: Partial<TaxPayer> = {}): TaxPayer =>
+    ({ id, province: 'ON', age: 50, adult: true, eligiblePension: 0, oasGross: 0, oasStartAge: 65, ...more });
+  const owed = (income: number, province: 'ON' | 'QC' = 'ON') => calculateTaxOwed(income, province, 1, { age: 50 }).totalTax;
 
-  it('adds every line for the household', () => {
-    expect(householdTaxableIncome(lines)).toBe(165_000);
+  it('taxes each person on their part of every line', () => {
+    const year = prepareTaxYear([person('a'), person('b')], 1);
+    const settled = year.settle(lines);
+    expect(settled.people.map((p) => p.taxable)).toEqual([109_000, 56_000]);
+    expect(settled.totalTax).toBeCloseTo(owed(109_000) + owed(56_000), 2);
+    // With no OAS and nothing to split, the first guess is already the answer.
+    expect(year.estimate(lines)).toEqual({ taxableIncome: 165_000, tax: settled.totalTax });
   });
 
-  it('leaves out the kinds asked for', () => {
-    expect(householdTaxableIncome(lines, ['rrspDeduction'])).toBe(175_000);
+  it('taxes each person where they live', () => {
+    const { people } = prepareTaxYear([person('a', { province: 'QC' }), person('b')], 1).settle(lines);
+    expect(people.map((p) => p.tax)).toEqual([owed(109_000, 'QC'), owed(56_000)]);
   });
 
-  it('splits shared lines by member share', () => {
-    expect(memberIncome(lines, 'a')).toBeCloseTo(100_000 + 12_000 - 6_000 + 3_000);
-    expect(memberIncome(lines, 'b')).toBeCloseTo(50_000 + 8_000 - 4_000 + 2_000);
+  it('taxes a household without members as one person with all of it', () => {
+    const settled = prepareTaxYear([person(WHOLE_HOUSEHOLD)], 1).settle(lines);
+    expect(settled.totalTax).toBeCloseTo(owed(165_000), 2);
   });
 
-  it('never reports negative taxable income', () => {
-    const deductionOnly = [sharedLine('rrspDeduction', -10_000, shares)];
-    expect(memberIncome(deductionOnly, 'a')).toBe(-6_000);
-    expect(memberTaxableIncome(deductionOnly, 'a')).toBe(0);
-    expect(householdTaxableIncome(deductionOnly)).toBe(0);
+  it('charges nothing on a deduction alone, or to someone with no part of a line', () => {
+    const year = prepareTaxYear([person('a'), person('c')], 1);
+    expect(year.settle([sharedLine('rrspDeduction', -10_000, shares)]).totalTax).toBe(0);
+    expect(year.settle(lines).people[1].taxable).toBe(0);
   });
+});
 
-  it('gives a member missing from a line nothing from it', () => {
-    expect(memberIncome(lines, 'c')).toBe(0);
+describe('provinceAt', () => {
+  const plan = { province: 'ON' as const, provinceChanges: [{ fromAge: 70, province: 'BC' as const }, { fromAge: 60, province: 'QC' as const }] };
+
+  it('is the latest move, for everyone, and each person\'s own province before any', () => {
+    expect([59, 60, 75].map((age) => provinceAt(plan, age))).toEqual(['ON', 'QC', 'BC']);
+    expect([59, 60].map((age) => provinceAt(plan, age, 'AB'))).toEqual(['AB', 'QC']);
   });
 });
 

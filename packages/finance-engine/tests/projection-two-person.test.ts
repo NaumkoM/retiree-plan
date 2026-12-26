@@ -1,10 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import {
-  prepareProjection,
-  runCashFlowProjection,
-  taxMembersWithPensionSplitting,
-  type CashFlowInput,
-} from '../src/projection/cash-flow.js';
+import { prepareProjection, runCashFlowProjection, type CashFlowInput } from '../src/projection/cash-flow.js';
+import { taxMembersWithPensionSplitting } from '../src/projection/household-tax.js';
 import { calculateCppBenefit } from '../src/benefits/government.js';
 
 const couple = (overrides: Partial<CashFlowInput> = {}): CashFlowInput => ({
@@ -111,7 +107,8 @@ describe('two-person projection', () => {
     });
     const rows = runCashFlowProjection(base);
     expect(at(rows, 65).cppIncome).toBe(calculateCppBenefit({ startAge: 65 }));
-    expect(member(at(rows, 65), 'b').cppIncome).toBeUndefined();
+    expect(member(at(rows, 65), 'a').cppIncome).toBe(at(rows, 65).cppIncome);
+    expect(member(at(rows, 65), 'b').cppIncome).toBe(0);
   });
 
   it('gives no CPP or OAS to children', () => {
