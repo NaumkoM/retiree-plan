@@ -39,7 +39,7 @@ describe('calculatePlanCompleteness', () => {
               cppStartAge: 65,
               oasStartAge: 65,
               inflationRate: 0.02,
-              realReturnRate: 0.04,
+              expectedReturnRate: 0.04,
             },
           },
         ],
@@ -109,7 +109,7 @@ describe('calculatePlanCompleteness', () => {
         scenarios: [
           {
             parameters:
-              '{"cppStartAge":65,"oasStartAge":65,"inflationRate":0.02,"realReturnRate":0.04}',
+              '{"cppStartAge":65,"oasStartAge":65,"inflationRate":0.02,"expectedReturnRate":0.04}',
           },
         ],
         expenses: [],
@@ -182,8 +182,8 @@ describe('calculatePlanCompleteness', () => {
       }));
 
       expect(itemMeta).toEqual([
-        { id: 'dob', category: 'basics', linkTo: undefined },
-        { id: 'province', category: 'basics', linkTo: undefined },
+        { id: 'dob', category: 'basics', linkTo: '/household' },
+        { id: 'province', category: 'basics', linkTo: '/household' },
         { id: 'expenses', category: 'basics', linkTo: '/household' },
         { id: 'cpp-config', category: 'income', linkTo: '/scenarios' },
         { id: 'cpp-benefit', category: 'income', linkTo: '/household' },
