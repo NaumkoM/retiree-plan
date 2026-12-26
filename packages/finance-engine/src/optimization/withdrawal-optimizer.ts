@@ -8,6 +8,7 @@
 import type { ProjectionYear, WithdrawalComparisonResult, WithdrawalStrategyResult, WithdrawalStrategyId } from '@retiree-plan/shared';
 import { CAPITAL_GAINS_INCLUSION_RATE, governmentFigures, WITHDRAWAL_STRATEGY_IDS } from '@retiree-plan/shared';
 import { firstShortfallYearIndex, runCashFlowProjection } from '../projection/cash-flow.js';
+import { provinceAt } from '../projection/household-tax.js';
 import { calculateTotalTax } from '../tax/canadian-tax.js';
 import type { CashFlowInput } from '../projection/cash-flow.js';
 
@@ -33,11 +34,7 @@ export function afterTaxEstateOf(lastYear: ProjectionYear | undefined, input: Ca
   const gain = Math.max(0, lastYear.nonRegBalance - (lastYear.nonRegAcb ?? lastYear.nonRegBalance));
   const finalIncome = lastYear.rrspBalance + gain * CAPITAL_GAINS_INCLUSION_RATE;
   const index = Math.pow(1 + input.inflationRate, Math.max(0, lastYear.year - governmentFigures().year));
-  const province =
-    [...(input.provinceChanges ?? [])]
-      .sort((a, b) => b.fromAge - a.fromAge)
-      .find((c) => c.fromAge <= lastYear.age)?.province ?? input.province;
-  return lastYear.totalNetWorth - calculateTotalTax(finalIncome, province, index).totalTax;
+  return lastYear.totalNetWorth - calculateTotalTax(finalIncome, provinceAt(input, lastYear.age), index).totalTax;
 }
 
 /**

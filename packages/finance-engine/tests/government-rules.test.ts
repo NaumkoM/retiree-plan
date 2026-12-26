@@ -7,12 +7,8 @@ import {
 } from '../src/tax/canadian-tax.js';
 import { calculatePayrollContributions } from '../src/tax/payroll.js';
 import { resolveTfsaAnnualLimit } from '../src/contributions/contribution-room.js';
-import {
-  getRRIFMinRate,
-  runCashFlowProjection,
-  taxMembersWithPensionSplitting,
-  type CashFlowInput,
-} from '../src/projection/cash-flow.js';
+import { getRRIFMinRate, runCashFlowProjection, type CashFlowInput } from '../src/projection/cash-flow.js';
+import { taxMembersWithPensionSplitting } from '../src/projection/household-tax.js';
 import { runMonteCarloSimulation } from '../src/simulation/monte-carlo.js';
 
 describe('Ontario tax', () => {

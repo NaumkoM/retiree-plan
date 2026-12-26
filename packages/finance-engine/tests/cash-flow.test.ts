@@ -165,6 +165,19 @@ describe('Cash Flow Projection — province changes', () => {
     expect(ageSixtyMoved.totalTax).not.toBe(ageSixtyStayed.totalTax);
   });
 
+  it('moves everyone in the household, whether or not they carry ages', () => {
+    for (const currentAge of [55, undefined]) {
+      const members = ['a', 'b'].map((id) => ({ id, name: id, province: 'AB' as const, currentAge }));
+      const pay = members.map(({ id }) => ({ memberId: id, type: 'Employment', annualAmount: 50_000 }));
+      const family = { ...abInput, members, memberIncomeSources: pay };
+      const stayed = runCashFlowProjection(family);
+      const moved = runCashFlowProjection({ ...family, provinceChanges: [{ fromAge: 60, province: 'QC' as const }] });
+      expect(moved.slice(0, 5)).toEqual(stayed.slice(0, 5));
+      expect(moved[5].totalTax).toBeGreaterThan(stayed[5].totalTax);
+      expect(moved[5].memberBreakdown!.map((m) => m.province)).toEqual(['QC', 'QC']);
+    }
+  });
+
   it('a move at the current age is the same as living there all along', () => {
     const allBc = runCashFlowProjection({ ...abInput, province: 'BC' as const });
     const movedNow = runCashFlowProjection({

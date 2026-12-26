@@ -5,7 +5,8 @@ import {
   federalSeniorCredits,
 } from '../src/tax/canadian-tax.js';
 import { provincialFigures } from '../src/tax/provincial-figures.js';
-import { runCashFlowProjection, taxMembersWithPensionSplitting } from '../src/projection/cash-flow.js';
+import { runCashFlowProjection } from '../src/projection/cash-flow.js';
+import { taxMembersWithPensionSplitting } from '../src/projection/household-tax.js';
 
 const fed = federalSeniorCredits(2026);
 const PROVINCIAL_SENIOR_CREDITS = provincialFigures(2026).seniorCredits;

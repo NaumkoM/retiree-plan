@@ -2,7 +2,7 @@ import type { Province } from '@retiree-plan/shared';
 import type { ProjectionYear } from '@retiree-plan/shared';
 import { CAPITAL_GAINS_INCLUSION_RATE, CPP_RULES, governmentFigures, RRIF_MINIMUM_WITHDRAWAL, RRSP_RULES } from '@retiree-plan/shared';
 import { marketCuts, readSpending } from './retirement-spending.js';
-import { calculateTaxOwed, type TaxResult } from '../tax/canadian-tax.js';
+import { memberLine, prepareTaxYear, provinceAt, sharedLine, WHOLE_HOUSEHOLD, type IncomeLine, type TaxPayer } from './household-tax.js';
 import { calculatePayrollContributions, type PayrollResult } from '../tax/payroll.js';
 import { resolveTfsaAnnualLimit } from '../contributions/contribution-room.js';
 import { calculateCppBenefit, calculateCppSurvivorPension, calculateOasBenefit, cppWorkFactor } from '../benefits/government.js';
@@ -592,130 +592,6 @@ function eligiblePensionFrom(
   return total;
 }
 
-/** Share of the most a member can move to a spouse by pension splitting. */
-export const PENSION_SPLIT_MAX = 0.5;
-
-export interface MemberTaxInput {
-  id: string;
-  province: Province;
-  age: number;
-  adult: boolean;
-  /** Taxable income before OAS and before any pension splitting. */
-  incomeBeforeOas: number;
-  /** Eligible pension income this person could give to a spouse. */
-  eligiblePension: number;
-  /** OAS before clawback (0 if not started). */
-  oasGross: number;
-  oasStartAge: number;
-  oasResidencyYears?: number;
-  /** Base CPP and EI paid this year, for the credit. */
-  payrollCreditAmount?: number;
-  /** Canada employment amount this person can claim. */
-  employmentAmount?: number;
-}
-
-export interface MemberTaxResult {
-  id: string;
-  /** Taxable income after splitting, including OAS. */
-  taxable: number;
-  oas: number;
-  oasClawback: number;
-  tax: number;
-  federalTax: number;
-  /** Positive: income received from the spouse. Negative: income given. */
-  pensionSplit: number;
-}
-
-/** One person's tax and OAS after `moved` of pension income came from (or went to) their spouse. */
-function taxMember(p: MemberTaxInput, moved: number, taxIndex: number, year?: number): MemberTaxResult {
-  const income = p.incomeBeforeOas + moved;
-  const oas = p.oasGross > 0
-    ? calculateOasBenefit({
-        startAge: p.oasStartAge,
-        yearsOfResidency: p.oasResidencyYears,
-        netIncome: income + p.oasGross,
-        age: p.age,
-        indexFactor: taxIndex,
-        year,
-      })
-    : 0;
-  const taxable = Math.max(0, income + oas);
-  const t = calculateTaxOwed(taxable, p.province, taxIndex, {
-    age: p.age,
-    eligiblePensionIncome: Math.max(0, p.eligiblePension + moved),
-    payrollCreditAmount: p.payrollCreditAmount,
-    employmentAmount: p.employmentAmount,
-  }, year);
-  return {
-    id: p.id,
-    taxable,
-    oas,
-    oasClawback: Math.max(0, p.oasGross - oas),
-    tax: t.totalTax,
-    federalTax: t.federalTax,
-    pensionSplit: moved,
-  };
-}
-
-/**
- * Tax each person on their own income, with their own OAS clawback, and
- * split eligible pension income between the two oldest adults when that
- * lowers the household's tax plus clawback. Splitting moves up to half of
- * one spouse's eligible pension income to the other, as the T1032 election
- * allows: registered pension income at any age, RRIF and RRSP annuity
- * income from 65.
- *
- * `taxIndex` indexes the tax brackets and credits, OAS and its clawback
- * threshold, starting from the figures of `year` (see calculateTotalTax).
- */
-export function taxMembersWithPensionSplitting(
-  people: MemberTaxInput[],
-  taxIndex: number,
-  year?: number,
-): MemberTaxResult[] {
-  const adults = people.filter((p) => p.adult).sort((a, b) => b.age - a.age).slice(0, 2);
-  const unsplit = people.map((p) => taxMember(p, 0, taxIndex, year));
-  if (adults.length < 2) return unsplit;
-  const [a, b] = adults;
-  if (a.eligiblePension <= 0 && b.eligiblePension <= 0) return unsplit;
-
-  // What a split is judged by: the household's tax, less the OAS it keeps. Only the two spouses'
-  // tax changes with the split.
-  const costWith = (forA: MemberTaxResult, forB: MemberTaxResult) => {
-    let cost = 0;
-    for (let i = 0; i < people.length; i++) {
-      const r = people[i] === a ? forA : people[i] === b ? forB : unsplit[i];
-      cost += r.tax - r.oas;
-    }
-    return cost;
-  };
-  let bestA = unsplit[people.indexOf(a)];
-  let bestB = unsplit[people.indexOf(b)];
-  let bestCost = costWith(bestA, bestB);
-  let bestFraction = 0;
-  // fraction > 0 moves from a to b; < 0 moves from b to a.
-  const tryFraction = (f: number) => {
-    if (f > PENSION_SPLIT_MAX || f < -PENSION_SPLIT_MAX) return;
-    const amount = f >= 0 ? f * a.eligiblePension : -f * b.eligiblePension;
-    if (amount <= 0) return;
-    const toA = f >= 0 ? -amount : amount;
-    const forA = taxMember(a, toA, taxIndex, year);
-    const forB = taxMember(b, -toA, taxIndex, year);
-    const cost = costWith(forA, forB);
-    if (cost < bestCost - 0.5) {
-      bestA = forA;
-      bestB = forB;
-      bestCost = cost;
-      bestFraction = f;
-    }
-  };
-  // Coarse pass in 10% steps, then 2.5% steps around the best.
-  for (let i = -5; i <= 5; i++) if (i !== 0) tryFraction(i / 10);
-  const centre = bestFraction;
-  for (const d of [-0.075, -0.05, -0.025, 0.025, 0.05, 0.075]) tryFraction(Math.round((centre + d) * 1000) / 1000);
-  return people.map((p, i) => (p === a ? bestA : p === b ? bestB : unsplit[i]));
-}
-
 /**
  * Last age (inclusive) at which an income source pays. An explicit endAge
  * always wins. Otherwise work income, and a source with no type, stops the
@@ -732,76 +608,17 @@ export function incomeSourceEndAge(
   return WORK_INCOME_TYPES.has(normalized) ? retirementAge - 1 : projectionEndAge;
 }
 
-/**
- * Settling a year's withdrawals against the tax they cause converges quickly
- * (each pass adds the previous pass's tax gap); stop when the gap is under
- * half a dollar or after this many passes.
- */
-// ─── One year's taxable income ───────────────────────────────────────────────
-// Every income item of a year is recorded once, with the household amount and
-// each member's part. Household taxable income, each member's taxable income and
-// the OAS clawback income are all read from the same lines, so a new item (or a
-// fix to one) can't reach some of those figures and miss the others.
-
-export type IncomeLineKind =
-  | 'other'              // employment and other non-government income
-  | 'cpp'
-  | 'oas'
-  | 'rrspWithdrawal'     // RRSP/RRIF draws, including the RRIF minimum
-  | 'rrspDeduction'      // RRSP contributions while working (negative)
-  | 'payrollDeduction'   // enhanced CPP and CPP2 paid at work (negative)
-  | 'capitalGain'        // taxable part of non-registered and property gains (inclusion applied)
-  | 'investmentIncome'   // interest and dividends paid out by the non-registered account
-  | 'deductibleInterest'; // interest on money borrowed to invest (negative)
-
-export interface IncomeLine {
-  kind: IncomeLineKind;
-  household: number;
-  byMember: Record<string, number>;
-}
-
-/** A household amount split between members by share (missing members get nothing). */
-export function sharedLine(kind: IncomeLineKind, amount: number, shares: Record<string, number>): IncomeLine {
-  const byMember: Record<string, number> = {};
-  // A plain loop: a simulation splits amounts millions of times.
-  for (const id in shares) byMember[id] = amount * (shares[id] ?? 0);
-  return { kind, household: amount, byMember };
-}
-
-/** A line whose members' parts are known directly. */
-export function memberLine(kind: IncomeLineKind, household: number, byMember: Record<string, number>): IncomeLine {
-  return { kind, household, byMember };
-}
-
-/** Taxable income of the household, from every line except the kinds left out. */
-export function householdTaxableIncome(lines: readonly IncomeLine[], leaveOut: readonly IncomeLineKind[] = []): number {
-  return Math.max(0, lines.reduce((sum, l) => (leaveOut.includes(l.kind) ? sum : sum + l.household), 0));
-}
-
-/** One member's income from every line except the kinds left out; may be negative. */
-export function memberIncome(
-  lines: readonly IncomeLine[],
-  memberId: string,
-  leaveOut: readonly IncomeLineKind[] = [],
-): number {
-  return lines.reduce((sum, l) => (leaveOut.includes(l.kind) ? sum : sum + (l.byMember[memberId] ?? 0)), 0);
-}
-
-/** One member's taxable income, from every line except the kinds left out. */
-export function memberTaxableIncome(
-  lines: readonly IncomeLine[],
-  memberId: string,
-  leaveOut: readonly IncomeLineKind[] = [],
-): number {
-  return Math.max(0, memberIncome(lines, memberId, leaveOut));
-}
-
 function negated(values: Record<string, number>): Record<string, number> {
   return Object.fromEntries(Object.entries(values).map(([id, v]) => [id, -v]));
 }
 
 const DEFAULT_SURVIVOR_SPENDING = 0.7;
 const DEFAULT_SURVIVOR_PENSION_SHARE = 0.6;
+/**
+ * Settling a year's withdrawals against the tax they cause converges quickly
+ * (each pass adds the previous pass's tax gap); stop when the gap is under
+ * half a dollar or after this many passes.
+ */
 const MAX_SETTLE_PASSES = 25;
 const SETTLE_TOLERANCE = 0.5;
 
@@ -894,17 +711,6 @@ function resolveMemberOtherIncome(
   }
 
   return base;
-}
-
-/**
- * Resolve the province of residence for a given age from the province changes.
- * Returns the starting province if no change applies.
- */
-function resolveProvince(age: number, province: Province, provinceChanges?: ProvinceChange[]): Province {
-  if (!provinceChanges || provinceChanges.length === 0) return province;
-  const sorted = [...provinceChanges].sort((a, b) => b.fromAge - a.fromAge);
-  const match = sorted.find((c) => c.fromAge <= age);
-  return match ? match.province : province;
 }
 
 // ---------------------------------------------------------------------------
@@ -1286,6 +1092,11 @@ export function prepareProjection(input: CashFlowInput): PreparedProjection {
           };
         });
     }
+    // Pay given as one household amount is shared by the adults.
+    if (perMember && !input.memberIncomeSources?.length && adultCount > 0) {
+      const earners = members.filter((m) => memberYears[m.id].adult);
+      memberOtherIncome = Object.fromEntries(earners.map((m) => [m.id, employmentIncome / earners.length]));
+    }
     const payrollSum = (field: keyof PayrollResult, memberId?: string) =>
       payrolls.reduce((sum, p) => (memberId == null || p.memberId === memberId ? sum + p.result[field] : sum), 0);
     const payrollContributions = payrollSum('total');
@@ -1294,8 +1105,6 @@ export function prepareProjection(input: CashFlowInput): PreparedProjection {
       payrollCreditAmount: payrollSum('creditAmount', memberId),
       employmentAmount: payrollSum('employmentAmount', memberId),
     });
-    const householdPayrollCredits = payrollCreditsOf();
-    const memberPayrollCredits = Object.fromEntries(members.map((m) => [m.id, payrollCreditsOf(m.id)]));
     const payrollDeductionLine = memberLine('payrollDeduction', -payrollSum('deduction'), Object.fromEntries(
       members.map((m) => [m.id, -payrollSum('deduction', m.id)]),
     ));
@@ -1366,13 +1175,17 @@ export function prepareProjection(input: CashFlowInput): PreparedProjection {
         : 0;
     }
 
+    // Members without ages: the first one receives CPP and OAS.
+    if (!perMember && members.length > 0) {
+      memberCpp[members[0].id] = cppIncome;
+      memberOasGross[members[0].id] = oasBenefitGross;
+    }
+
     // ── Expenses ──────────────────────────────────────────────────────────────
     const survivorFactor = alone ? survivorCase?.spendingFactor ?? DEFAULT_SURVIVOR_SPENDING : 1;
     const spending = spendingIn({
       age, isWorking, inflationFactor, survivorFactor, startsAfresh: yearIndex === lastYearTogether + 1,
     });
-    const province = resolveProvince(age, input.province, input.provinceChanges);
-
     // ── Debts ─────────────────────────────────────────────────────────────────
     // Payments are cash going out like any other spending; deductible interest
     // (money borrowed to invest) lowers taxable and net income.
@@ -1403,18 +1216,37 @@ export function prepareProjection(input: CashFlowInput): PreparedProjection {
           cash: sharesFor('cashShare'),
         }
       : null;
-    const rs: Record<string, number> = perMember && memberShares ? memberShares.rrsp : {};
+    const rs = memberShares?.rrsp ?? {};
     const nonRegShares: Record<string, number> = memberShares?.nonReg ?? {};
     const minimumRateAt = (atAge: number) => (atAge >= rrifConversionAge ? getRRIFMinRate(atAge) : 0);
     const rrifMinimumRate = perMember
       ? members.reduce((sum, m) => sum + (rs[m.id] ?? 0) * minimumRateAt(memberYears[m.id].age), 0)
       : minimumRateAt(age);
 
+    // ── Who is taxed ──────────────────────────────────────────────────────────
+    const payer = (id: string): Pick<TaxPayer, 'id' | 'payrollCreditAmount' | 'employmentAmount'> => ({
+      id, ...payrollCreditsOf(id === WHOLE_HOUSEHOLD ? undefined : id),
+    });
+    const payers: TaxPayer[] = members.length === 0
+      ? [{
+          ...payer(WHOLE_HOUSEHOLD), province: provinceAt(input, age), age, adult: true,
+          eligiblePension: householdEligiblePension,
+          oasGross: oasBenefitGross, oasStartAge: input.oasStartAge, oasResidencyYears: input.oasResidencyYears,
+        }]
+      : members.map((m) => ({
+          ...payer(m.id), province: provinceAt(input, age, m.province),
+          // Members without ages are all taken to be the household's, and nobody's spouse.
+          age: memberYears[m.id]?.age ?? age, adult: memberYears[m.id]?.adult ?? false,
+          eligiblePension: memberEligiblePension[m.id] ?? 0,
+          oasGross: memberOasGross[m.id] ?? 0,
+          oasStartAge: m.oasStartAge ?? input.oasStartAge, oasResidencyYears: m.oasResidencyYears ?? input.oasResidencyYears,
+        }));
+
     return {
       age, year, alone, planReturnRate, inflationFactor, taxIndex, isWorking, isSaving, rrspContribution, plannedTfsa, tfsaAnnualLimit,
-      propertyValue, propertySaleProceeds, propertyGain, employmentIncome, householdEligiblePension, memberYears, memberOtherIncome,
-      memberEligiblePension, payrollContributions, memberPayrollCredits, householdPayrollCredits, payrollDeductionLine, cppIncome, memberCpp,
-      oasBenefitGross, memberOasGross, spending, province, livingExpenses, expenses, debtPayments, debtInterest, liabilityBalance,
+      propertyValue, propertySaleProceeds, propertyGain, employmentIncome, memberOtherIncome,
+      payrollContributions, payrollDeductionLine, cppIncome, memberCpp, taxYear: prepareTaxYear(payers, taxIndex, currentYear),
+      payers, oasBenefitGross, spending, livingExpenses, expenses, debtPayments, debtInterest, liabilityBalance,
       deductibleInterestLine, memberShares, rs, nonRegShares, rrifMinimumRate, benefitsStarted: cppIncome + oasBenefitGross > 0,
       regularPayments, loanClaims,
     };
@@ -1447,9 +1279,9 @@ export function prepareProjection(input: CashFlowInput): PreparedProjection {
     for (let yearIndex = 0; yearIndex < plannedYears.length; yearIndex++) {
       const {
         age, year, alone, planReturnRate, inflationFactor, taxIndex, isWorking, isSaving, rrspContribution, plannedTfsa, tfsaAnnualLimit,
-        propertyValue, propertySaleProceeds, propertyGain, employmentIncome, householdEligiblePension, memberYears, memberOtherIncome,
-        memberEligiblePension, payrollContributions, memberPayrollCredits, householdPayrollCredits, payrollDeductionLine, cppIncome, memberCpp,
-        oasBenefitGross, memberOasGross, spending, province, memberShares, rs, nonRegShares, rrifMinimumRate, benefitsStarted,
+        propertyValue, propertySaleProceeds, propertyGain, employmentIncome, memberOtherIncome,
+        payrollContributions, payrollDeductionLine, cppIncome, memberCpp, taxYear,
+        payers, oasBenefitGross, spending, memberShares, rs, nonRegShares, rrifMinimumRate, benefitsStarted,
         regularPayments: plannedPayments, loanClaims,
       } = plannedYears[yearIndex];
       let { livingExpenses, expenses, debtPayments, debtInterest, liabilityBalance, deductibleInterestLine } = plannedYears[yearIndex];
@@ -1559,48 +1391,22 @@ export function prepareProjection(input: CashFlowInput): PreparedProjection {
       //
       // Pre-retirement: taxable income is reduced by the RRSP deduction.
       // Estimated available cash = gross income − RRSP redirect − TFSA cash cost − CPP and EI − tax.
-      const knownOther = perMember && !(input.memberIncomeSources && input.memberIncomeSources.length > 0)
-        ? employmentIncome / Math.max(1, members.length)
-        : null;
-      const knownLines: IncomeLine[] = [
-        memberLine('other', employmentIncome, Object.fromEntries(
-          members.map((m) => [m.id, knownOther ?? memberOtherIncome[m.id] ?? 0]),
-        )),
+      /** The year's taxable income with these withdrawals and gains, OAS left out. */
+      const incomeLines = (rrspW: number, capitalGain: number): IncomeLine[] => [
+        memberLine('other', employmentIncome, memberOtherIncome),
         memberLine('cpp', cppIncome, memberCpp),
-        memberLine('oas', oasBenefitGross, memberOasGross),
-        sharedLine('rrspWithdrawal', forcedRrspWithdrawal, rs),
-        sharedLine('rrspDeduction', -rrspDeduction, rs),
+        sharedLine('rrspWithdrawal', rrspW, memberShares?.rrsp ?? {}),
+        sharedLine('rrspDeduction', -rrspDeduction, memberShares?.rrsp ?? {}),
+        sharedLine('capitalGain', capitalGain, nonRegShares),
         sharedLine('investmentIncome', nonRegIncome, nonRegShares),
-        sharedLine('capitalGain', propertyGain + loanSaleGain, nonRegShares),
         deductibleInterestLine,
         payrollDeductionLine,
       ];
-      const knownTaxableIncome = householdTaxableIncome(knownLines);
-      let estimatedTaxOnKnown: number;
-      if (perMember) {
-        // Each person pays tax on their own known income, so a two-earner
-        // household isn't estimated as one person with both salaries.
-        estimatedTaxOnKnown = members.reduce((sum, m) => {
-          const known = memberTaxableIncome(knownLines, m.id);
-          const myAge = memberYears[m.id].age;
-          return sum + calculateTaxOwed(known, (m.province ?? province) as Province, taxIndex, {
-            age: myAge,
-            eligiblePensionIncome:
-              (memberEligiblePension[m.id] ?? 0) + (myAge >= 65 ? forcedRrspWithdrawal * (rs[m.id] ?? 0) : 0),
-            ...memberPayrollCredits[m.id],
-          }, currentYear).totalTax;
-        }, 0);
-      } else {
-        estimatedTaxOnKnown = calculateTaxOwed(knownTaxableIncome, province, taxIndex, {
-          age,
-          eligiblePensionIncome: householdEligiblePension + (age >= 65 ? forcedRrspWithdrawal : 0),
-          ...householdPayrollCredits,
-        }, currentYear).totalTax;
-      }
+      const known = taxYear.estimate(incomeLines(forcedRrspWithdrawal, propertyGain + loanSaleGain));
       // Net spendable cash from known income sources (after tax and redirected amounts).
       // Shortfall = gap between expenses and what income alone can cover; withdrawals make up the rest.
       const estimatedGrossKnown = employmentIncome + cppIncome + oasBenefitGross + forcedRrspWithdrawal;
-      const estimatedNetKnown = estimatedGrossKnown - estimatedTaxOnKnown - rrspDeduction - tfsaCashCost - payrollContributions;
+      const estimatedNetKnown = estimatedGrossKnown - known.tax - rrspDeduction - tfsaCashCost - payrollContributions;
       const estimatedShortfall = Math.max(0, expenses - estimatedNetKnown);
 
       // ── Discretionary withdrawals (shortfall above RRIF minimum) ─────────────
@@ -1612,7 +1418,7 @@ export function prepareProjection(input: CashFlowInput): PreparedProjection {
         ? Math.max(
             0,
             figures.oas.clawbackThreshold * taxIndex * (perMember ? Math.max(1, adultCount - (alone ? 1 : 0)) : 1)
-              - knownTaxableIncome,
+              - known.taxableIncome,
           )
         : 0;
 
@@ -1669,167 +1475,19 @@ export function prepareProjection(input: CashFlowInput): PreparedProjection {
         }
         capitalGain += loanGain * CAPITAL_GAINS_INCLUSION_RATE + loanSaleGain;
 
-        // Every taxable item of the year except OAS, which depends on the clawback.
-        const lines: IncomeLine[] = [
-          memberLine('other', employmentIncome, memberOtherIncome),
-          memberLine('cpp', cppIncome, memberCpp),
-          sharedLine('rrspWithdrawal', rrspW, memberShares?.rrsp ?? {}),
-          sharedLine('rrspDeduction', -rrspDeduction, memberShares?.rrsp ?? {}),
-          sharedLine('capitalGain', capitalGain + propertyGain, nonRegShares),
-          sharedLine('investmentIncome', nonRegIncome, nonRegShares),
-          deductibleInterestLine,
-          payrollDeductionLine,
-        ];
-
-        // Per person: tax, OAS clawback and pension splitting for each member. The clawback is based on
-        // total net income, including RRIF withdrawals and the OAS itself.
-        let memberTax: MemberTaxResult[] | null = null;
-        if (perMember && memberShares) {
-          const sh = memberShares;
-          memberTax = taxMembersWithPensionSplitting(
-            members.map((m) => {
-              const my = memberYears[m.id];
-              const memberRrspW = rrspW * (sh.rrsp[m.id] ?? 0);
-              return {
-                id: m.id,
-                province: (m.province ?? province) as Province,
-                age: my.age,
-                adult: my.adult,
-                incomeBeforeOas: memberIncome(lines, m.id),
-                eligiblePension: (memberEligiblePension[m.id] ?? 0) + (my.age >= 65 ? memberRrspW : 0),
-                oasGross: memberOasGross[m.id],
-                oasStartAge: m.oasStartAge ?? input.oasStartAge,
-                oasResidencyYears: m.oasResidencyYears ?? input.oasResidencyYears,
-                ...memberPayrollCredits[m.id],
-              };
-            }),
-            taxIndex,
-            currentYear,
-          );
-        }
-
-        const oas = memberTax
-          ? memberTax.reduce((s, r) => s + r.oas, 0)
-          : age >= input.oasStartAge
-            ? calculateOasBenefit({
-                startAge: input.oasStartAge,
-                yearsOfResidency: input.oasResidencyYears,
-                netIncome: householdTaxableIncome([...lines, memberLine('oas', oasBenefitGross, {})]),
-                age,
-                indexFactor: taxIndex,
-                year: currentYear,
-              })
-            : 0;
+        const tax = taxYear.settle(incomeLines(rrspW, capitalGain + propertyGain));
 
         // Total gross cash received (for display / charting) — does NOT include the RRSP
         // redirect since that money flowed directly to the RRSP account, never the wallet.
         // Cash withdrawal is included: it is post-tax savings being spent down.
-        const gross = employmentIncome + cppIncome + oas + rrspW + tfsaW + cashW + nonRegW;
-
-        let tax: Pick<TaxResult, 'federalTax' | 'provincialTax' | 'totalTax'>;
-        // Built only for the pass that is kept.
-        let breakdown: () => ProjectionYear['memberBreakdown'] = () => undefined;
-
-        if (memberTax && memberShares) {
-          const sh = memberShares;
-          const taxed = memberTax;
-          breakdown = () => members.map((m, idx) => {
-            const r = taxed[idx];
-            const memberRrspW = rrspW * (sh.rrsp[m.id] ?? 0);
-            const memberTfsaW = tfsaW * (sh.tfsa[m.id] ?? 0);
-            const memberNonRegW = nonRegW * (sh.nonReg[m.id] ?? 0);
-            const memberCashW = cashW * (sh.cash[m.id] ?? 0);
-            return {
-              memberId: m.id,
-              memberName: m.name,
-              province: m.province,
-              income: round(
-                (memberOtherIncome[m.id] ?? 0) + memberCpp[m.id] + r.oas +
-                  memberRrspW + memberTfsaW + memberNonRegW + memberCashW,
-              ),
-              rrspWithdrawal: round(memberRrspW),
-              tfsaWithdrawal: round(memberTfsaW),
-              nonRegWithdrawal: round(memberNonRegW),
-              cashWithdrawal: round(memberCashW),
-              tax: round(r.tax),
-              cppIncome: round(memberCpp[m.id]),
-              oasIncome: round(r.oas),
-              oasClawback: round(r.oasClawback),
-              pensionSplit: round(r.pensionSplit),
-            };
-          });
-          const totalMemberTax = memberTax.reduce((s, r) => s + r.tax, 0);
-          const federal = memberTax.reduce((s, r) => s + r.federalTax, 0);
-          tax = { totalTax: totalMemberTax, federalTax: federal, provincialTax: totalMemberTax - federal };
-        } else if (memberShares) {
-          const { rrsp: rrspShares, tfsa: tfsaShares, cash: cashShares } = memberShares;
-          // Members without ages: the first member receives CPP and OAS.
-          const firstId = members[0].id;
-          const legacyLines = [
-            ...lines.filter((l) => l.kind !== 'cpp'),
-            memberLine('cpp', cppIncome, { [firstId]: cppIncome }),
-            memberLine('oas', oas, { [firstId]: oas }),
-          ];
-
-          let federalApprox = 0;
-          const byMember = members.map((m, idx) => {
-            const memberRrspW = rrspW * (rrspShares[m.id] ?? 0);
-            const memberTfsaW = tfsaW * (tfsaShares[m.id] ?? 0);
-            const memberNonRegW = nonRegW * (nonRegShares[m.id] ?? 0);
-            const memberCashW = cashW * (cashShares[m.id] ?? 0);
-            const memberCpp = idx === 0 ? cppIncome : 0;
-            const memberOas = idx === 0 ? oas : 0;
-            const memberTaxable = memberTaxableIncome(legacyLines, m.id);
-            const memberTaxResult = calculateTaxOwed(memberTaxable, m.province ?? input.province, taxIndex, {
-              age,
-              eligiblePensionIncome: (memberEligiblePension[m.id] ?? 0) + (age >= 65 ? memberRrspW : 0),
-              ...memberPayrollCredits[m.id],
-            }, currentYear);
-            federalApprox += memberTaxResult.federalTax;
-            const memberIncome =
-              (memberOtherIncome[m.id] ?? 0) +
-              memberCpp +
-              memberOas +
-              memberRrspW +
-              memberTfsaW +
-              memberNonRegW +
-              memberCashW;
-
-            return {
-              memberId: m.id,
-              memberName: m.name,
-              province: m.province,
-              income: round(memberIncome),
-              rrspWithdrawal: round(memberRrspW),
-              tfsaWithdrawal: round(memberTfsaW),
-              nonRegWithdrawal: round(memberNonRegW),
-              cashWithdrawal: round(memberCashW),
-              tax: round(memberTaxResult.totalTax),
-            };
-          });
-
-          breakdown = () => byMember;
-          const totalMemberTax = byMember.reduce((sum, m) => sum + m.tax, 0);
-          tax = {
-            totalTax: totalMemberTax,
-            federalTax: federalApprox,
-            provincialTax: totalMemberTax - federalApprox,
-          };
-        } else {
-          // The household taxed as one person, on every taxable source.
-          tax = calculateTaxOwed(householdTaxableIncome([...lines, memberLine('oas', oas, {})]), province, taxIndex, {
-            age,
-            eligiblePensionIncome: householdEligiblePension + (age >= 65 ? rrspW : 0),
-            ...householdPayrollCredits,
-          }, currentYear);
-        }
+        const gross = employmentIncome + cppIncome + tax.oas + rrspW + tfsaW + cashW + nonRegW;
 
         // Net cash available for spending:
         //   Pre-retirement: gross received − tax − RRSP redirect − TFSA contribution cost − CPP and EI
         //   Retirement:     rrspDeduction=tfsaCashCost=0, so same as gross − tax
         const net = gross - tax.totalTax - rrspDeduction - tfsaCashCost - payrollContributions;
 
-        return { cashW, rrspW, tfsaW, nonRegW, savingsW, loansAfter, repaid, capitalGain, acbAfter, oas, gross, tax, breakdown, net };
+        return { cashW, rrspW, tfsaW, nonRegW, savingsW, loansAfter, repaid, capitalGain, acbAfter, gross, tax, net };
       };
 
       let shortfallTarget = estimatedShortfall;
@@ -1870,11 +1528,32 @@ export function prepareProjection(input: CashFlowInput): PreparedProjection {
       loanRepaidFromSales += settled.repaid;
       liabilityBalance += loanOwed;
 
-      const oasIncome = settled.oas;
+      const oasIncome = settled.tax.oas;
       const oasClawback = round(Math.max(0, oasBenefitGross - oasIncome));
       const totalIncome = settled.gross;
       const taxResult = settled.tax;
-      const memberBreakdown = settled.breakdown();
+      const memberBreakdown = memberShares ? members.map((m, i) => {
+        const mine = taxResult.people[i];
+        const fromRrsp = rrspWithdrawal * (memberShares.rrsp[m.id] ?? 0);
+        const fromTfsa = tfsaWithdrawal * (memberShares.tfsa[m.id] ?? 0);
+        const fromNonReg = nonRegWithdrawal * (memberShares.nonReg[m.id] ?? 0);
+        const fromCash = cashWithdrawal * (memberShares.cash[m.id] ?? 0);
+        return {
+          memberId: m.id,
+          memberName: m.name,
+          province: payers[i].province,
+          income: round((memberOtherIncome[m.id] ?? 0) + (memberCpp[m.id] ?? 0) + mine.oas + fromRrsp + fromTfsa + fromNonReg + fromCash),
+          rrspWithdrawal: round(fromRrsp),
+          tfsaWithdrawal: round(fromTfsa),
+          nonRegWithdrawal: round(fromNonReg),
+          cashWithdrawal: round(fromCash),
+          tax: round(mine.tax),
+          cppIncome: round(memberCpp[m.id] ?? 0),
+          oasIncome: round(mine.oas),
+          oasClawback: round(mine.oasClawback),
+          pensionSplit: round(mine.pensionSplit),
+        };
+      }) : undefined;
       const netIncome = settled.net;
       const netCashFlow = netIncome - expenses;
 

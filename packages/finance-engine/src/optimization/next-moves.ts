@@ -15,6 +15,7 @@ import {
   type CashFlowInput,
   type MemberDescriptor,
 } from '../projection/cash-flow.js';
+import { provinceAt } from '../projection/household-tax.js';
 import { retiredFrom, retirementSpendingShare, retirementSpendingTimes, spendingSetFor } from '../projection/retirement-spending.js';
 import { calculateTotalTax } from '../tax/canadian-tax.js';
 import { isWork, withRetirementAge } from './retirement-age.js';
@@ -209,7 +210,7 @@ function taxOnSale(input: CashFlowInput, amount: number): number {
     calculateTotalTax(income + taxable, province, index).totalTax - calculateTotalTax(income, province, index).totalTax;
   const adults = adultsOf(input);
   if (adults.length === 0) {
-    return extraTax(thisYear.totalIncome, gain * CAPITAL_GAINS_INCLUSION_RATE, input.province);
+    return extraTax(thisYear.totalIncome, gain * CAPITAL_GAINS_INCLUSION_RATE, provinceAt(input, input.currentAge));
   }
   const shares = (input.memberTypeShareTimeline ?? [])
     .filter((s) => s.effectiveYear <= thisYear.year)
@@ -217,7 +218,7 @@ function taxOnSale(input: CashFlowInput, amount: number): number {
   return adults.reduce((sum, m) => {
     const share = shares.filter((s) => s.memberId === m.id).pop()?.nonRegShare ?? 1 / adults.length;
     const income = thisYear.memberBreakdown?.find((b) => b.memberId === m.id)?.income ?? 0;
-    return sum + extraTax(income, gain * share * CAPITAL_GAINS_INCLUSION_RATE, m.province);
+    return sum + extraTax(income, gain * share * CAPITAL_GAINS_INCLUSION_RATE, provinceAt(input, input.currentAge, m.province));
   }, 0);
 }
 
