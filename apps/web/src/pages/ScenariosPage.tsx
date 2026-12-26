@@ -17,45 +17,17 @@ import { useApi } from '../hooks/useApi';
 import { SpendingCurveChart } from '../components/charts/SpendingCurveChart';
 import { LoanPlanFields } from '../components/LoanPlanFields';
 import { SpendingRulesFields } from '../components/SpendingRulesFields';
-import { PROVINCE_NAMES, type Liability, type LoanPlan, SpendingRulesPlan } from '@retiree-plan/shared';
+import { parseScenarioParameters, SCENARIO_DEFAULTS } from '@retiree-plan/finance-engine';
+import { PROVINCE_NAMES, type Liability, type ScenarioParameters } from '@retiree-plan/shared';
 
-interface ScenarioParameters {
-  retirementAge: number;
-  lifeExpectancy: number;
-  annualExpenses: number;
-  inflationRate: number;
-  expectedReturnRate: number;
-  volatility: number;
-  cppStartAge: number;
-  oasStartAge: number;
-  rrifStartAge: number;
-  withdrawalOrder: string[];
-  province: string;
-  flexSpending: boolean;
-  flexFloor: number;
-  flexCeiling: number;
-  nonRegTaxDragRate?: number;
-  glidePathSteps?: { age: number; returnRate: number }[];
-  spendingPhases?: { fromAge: number; factor: number }[];
-  /** Planned moves between provinces; tax switches to `province` from `fromAge` onward. */
-  provinceChanges?: { fromAge: number; province: string }[];
-  /** Annual interest/savings rate on the cash bucket (bank accounts). Default 2.5%. */
-  cashSavingsRate?: number;
-  /** When true, income surplus after expenses is automatically invested in non-reg. Default false. */
-  investSurplus?: boolean;
-  /** Withdrawal strategy applied by the projection engine. Default: 'oas-optimized'. */
-  withdrawalStrategy?: string;
-  /** How debts are paid down in this scenario, by debt id. */
-  loanPlans?: Record<string, LoanPlan>;
-  /** When this scenario spends less in retirement. */
-  spendingRules?: SpendingRulesPlan | null;
-}
+/** A scenario as the form holds it: everything it edits has a value. */
+type ScenarioForm = ScenarioParameters & Required<Pick<ScenarioParameters, keyof typeof SCENARIO_DEFAULTS>>;
 
 interface Scenario {
   id: string;
   name: string;
   description?: string;
-  parameters: string | ScenarioParameters;
+  parameters: string;
   householdId: string;
   createdAt: string;
 }
@@ -92,36 +64,7 @@ const SPENDING_PRESETS = [
   { label: 'Clear All', phases: [] },
 ] as const;
 
-const DEFAULT_PARAMS: ScenarioParameters = {
-  retirementAge: 65,
-  lifeExpectancy: 100,
-  annualExpenses: 60_000,
-  inflationRate: 0.02,
-  expectedReturnRate: 0.06,
-  volatility: 0.12,
-  cppStartAge: 70,
-  oasStartAge: 70,
-  rrifStartAge: 71,
-  withdrawalOrder: ['TFSA', 'RRSP', 'NON_REG'],
-  province: 'ON',
-  flexSpending: false,
-  flexFloor: 0.9,
-  flexCeiling: 1.2,
-  nonRegTaxDragRate: 0,
-  glidePathSteps: [],
-  spendingPhases: [],
-  provinceChanges: [],
-  cashSavingsRate: 0.025,
-  investSurplus: false,
-  withdrawalStrategy: 'oas-optimized',
-};
-
-function parseParams(s: Scenario): ScenarioParameters {
-  if (typeof s.parameters === 'string') {
-    try { return JSON.parse(s.parameters); } catch { return DEFAULT_PARAMS; }
-  }
-  return s.parameters;
-}
+const parseParams = (s: Scenario): ScenarioForm => ({ ...SCENARIO_DEFAULTS, ...parseScenarioParameters(s.parameters) });
 
 export function ScenariosPage() {
   const { apiFetch } = useApi();
@@ -131,7 +74,7 @@ export function ScenariosPage() {
   const [editingScenario, setEditingScenario] = useState<Scenario | null>(null);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [params, setParams] = useState<ScenarioParameters>(DEFAULT_PARAMS);
+  const [params, setParams] = useState<ScenarioForm>(SCENARIO_DEFAULTS);
   const [error, setError] = useState('');
   const [activeTab, setActiveTab] = useState(0);
 
@@ -184,7 +127,7 @@ export function ScenariosPage() {
       setEditingScenario(null);
       setName('');
       setDescription('');
-      setParams(DEFAULT_PARAMS);
+      setParams(SCENARIO_DEFAULTS);
     }
     setDialogOpen(true);
   };
@@ -201,7 +144,7 @@ export function ScenariosPage() {
     }
   };
 
-  const setParam = <K extends keyof ScenarioParameters>(key: K, value: ScenarioParameters[K]) =>
+  const setParam = <K extends keyof ScenarioForm>(key: K, value: ScenarioForm[K]) =>
     setParams((p) => ({ ...p, [key]: value }));
 
   const hasMatchingSpendingPreset = (presetPhases: { fromAge: number; factor: number }[]) =>
@@ -273,7 +216,7 @@ export function ScenariosPage() {
                       ))}
                     </Box>
                     <Typography variant="caption" color="text.disabled">
-                      CPP @ {p.cppStartAge} • OAS @ {p.oasStartAge} • Province: {p.province}
+                      CPP @ {p.cppStartAge} • OAS @ {p.oasStartAge}
                     </Typography>
                   </CardContent>
                   <Box sx={{ p: 2, pt: 0 }}>
@@ -605,7 +548,7 @@ export function ScenariosPage() {
                     labelId="withdrawal-strategy-label"
                     value={params.withdrawalStrategy ?? 'oas-optimized'}
                     label="Drawdown Strategy"
-                    onChange={(e) => setParam('withdrawalStrategy', e.target.value)}
+                    onChange={(e) => setParam('withdrawalStrategy', e.target.value as ScenarioForm['withdrawalStrategy'])}
                   >
                     <MenuItem value="oas-optimized">
                       <Box>
@@ -895,7 +838,7 @@ export function ScenariosPage() {
                               value={move.province}
                               onChange={(e) => {
                                 const moves = [...(params.provinceChanges ?? [])];
-                                moves[i] = { ...moves[i], province: e.target.value };
+                                moves[i] = { ...moves[i], province: e.target.value as ScenarioForm['provinceChanges'][number]['province'] };
                                 setParam('provinceChanges', moves);
                               }}
                               sx={{ minWidth: 200 }}

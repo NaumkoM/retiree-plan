@@ -24,7 +24,7 @@ import { useEffect, useRef, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
 import * as d3 from 'd3';
-import { ageOn, calculatePlanCompleteness, primaryMemberOf } from '@retiree-plan/finance-engine';
+import { ageOn, calculatePlanCompleteness, parseScenarioParameters, primaryMemberOf } from '@retiree-plan/finance-engine';
 import { ReadinessGauge } from '../components/charts/ReadinessGauge';
 import { AssumptionsAuditDialog } from '../components/AssumptionsAuditDialog';
 import { DecisionReviewCard } from '../components/dashboard/DecisionReviewCard';
@@ -79,12 +79,6 @@ const money = (n: number, compact = false): string =>
       : n >= 1_000 ? `$${(n / 1_000).toFixed(0)}K`
       : `$${n.toFixed(0)}`
     : new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD', maximumFractionDigits: 0 }).format(n);
-
-function parseParams(raw: string | Record<string, any> | undefined): Record<string, any> {
-  if (!raw) return {};
-  if (typeof raw === 'string') { try { return JSON.parse(raw); } catch { return {}; } }
-  return raw;
-}
 
 // ── Sub-components ────────────────────────────────────────────────────────────
 
@@ -754,7 +748,7 @@ function PlanCompletenessCard({ data, navigate }: { data: any; navigate: (path: 
 function ScenarioCard({ sc, idx }: { sc: Scenario; idx: number }) {
   const navigate = useNavigate();
   const theme = useTheme();
-  const p = parseParams(sc.parameters);
+  const p = parseScenarioParameters(sc.parameters);
 
   const retAge   = p.retirementAge   ?? 65;
   const lifeExp  = p.lifeExpectancy  ?? 100;
@@ -1036,7 +1030,7 @@ export function DashboardPage() {
   const { plan, realYears: projData, isLoading: projLoading } = useHouseholdPlan(hh?.id, hasPlan);
 
   // Until the plan answers, the same facts come from the household and its first scenario.
-  const firstScenarioParams = useMemo(() => parseParams(scenarios[0]?.parameters), [scenarios]);
+  const firstScenarioParams = useMemo(() => parseScenarioParameters(scenarios[0]?.parameters), [scenarios]);
   const primaryMember = hh?.members?.find((m) => m.id === plan?.primaryMemberId) ?? primaryMemberOf(hh?.members ?? [], hh?.primaryMemberId);
   const currentAge = plan?.input.currentAge ?? (primaryMember?.dateOfBirth ? ageOn(primaryMember.dateOfBirth) : 45);
   const retirementAge: number  = plan?.input.retirementAge ?? firstScenarioParams.retirementAge  ?? 65;

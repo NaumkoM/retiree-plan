@@ -1,3 +1,5 @@
+import { parseScenarioParameters } from '../projection/scenario-assumptions.js';
+
 export interface PlanCompletenessInput {
   members: {
     dateOfBirth?: string | null;
@@ -35,27 +37,6 @@ function normalizeType(value: unknown): string {
   return typeof value === 'string' ? value.trim().toLowerCase() : '';
 }
 
-function parseScenarioParameters(
-  parameters: unknown,
-): Record<string, unknown> | null {
-  if (typeof parameters === 'string') {
-    try {
-      const parsed = JSON.parse(parameters);
-      return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-        ? (parsed as Record<string, unknown>)
-        : null;
-    } catch {
-      return null;
-    }
-  }
-
-  if (parameters && typeof parameters === 'object' && !Array.isArray(parameters)) {
-    return parameters as Record<string, unknown>;
-  }
-
-  return null;
-}
-
 export function calculatePlanCompleteness(
   input: PlanCompletenessInput,
 ): PlanCompletenessResult {
@@ -65,11 +46,7 @@ export function calculatePlanCompleteness(
   const expenses = Array.isArray(input.expenses) ? input.expenses : [];
 
   const hasMembers = members.length > 0;
-  const parsedScenarioParameters = scenarios
-    .map((scenario) => parseScenarioParameters(scenario?.parameters))
-    .filter((parameters): parameters is Record<string, unknown> =>
-      Boolean(parameters),
-    );
+  const parsedScenarioParameters = scenarios.map((scenario) => parseScenarioParameters(scenario?.parameters));
 
   const hasAnyIncomeSource =
     hasMembers &&

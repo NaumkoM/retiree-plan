@@ -14,7 +14,7 @@ import LinkIcon from '@mui/icons-material/Link';
 import LinkOffIcon from '@mui/icons-material/LinkOff';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { governmentFigures } from '@retiree-plan/shared';
-import { calculateContributionRoom } from '@retiree-plan/finance-engine';
+import { calculateContributionRoom, parseScenarioParameters } from '@retiree-plan/finance-engine';
 import { useApi } from '../hooks/useApi';
 import { calcAge } from '../utils/age';
 import { AllocationDonut } from '../components/charts/AllocationDonut';
@@ -642,15 +642,7 @@ export function AccountsPage() {
     const members = household?.members ?? [];
     if (members.length === 0) return [];
 
-    const scenarioRetirementAge = (() => {
-      const firstScenario = scenarios?.[0];
-      if (!firstScenario) return 65;
-      try {
-        return JSON.parse(firstScenario.parameters).retirementAge ?? 65;
-      } catch {
-        return 65;
-      }
-    })();
+    const scenarioRetirementAge = parseScenarioParameters(scenarios?.[0]?.parameters).retirementAge ?? 65;
 
     return members
       .filter((m) => m.rrspContributionRoom != null || m.tfsaContributionRoom != null)

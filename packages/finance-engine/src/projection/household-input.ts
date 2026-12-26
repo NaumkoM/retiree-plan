@@ -3,8 +3,9 @@
  * (members, income, accounts, debts, expenses) and a scenario into the engine's
  * CashFlowInput. Before it, each web page and outside callers built their own copy.
  */
-import { bucketAccounts, engineBucketOf, type ExcludedAccount, type LoanPlan, type PlanChanges, type SpendingRulesPlan } from '@retiree-plan/shared';
+import { bucketAccounts, engineBucketOf, type ExcludedAccount, type LoanPlan, type ScenarioParameters, type SpendingRulesPlan } from '@retiree-plan/shared';
 import type { CashFlowInput, LiabilityEntry, PropertyEntry, SpendingRules } from './cash-flow.js';
+import { applyScenarioChanges, PROJECTION_DEFAULTS, SCENARIO_DEFAULTS, type ProjectionDefaultName } from './scenario-assumptions.js';
 
 /** Age in full years on a given day. */
 export function ageOn(dateOfBirth: string | Date, today: Date = new Date()): number {
@@ -34,20 +35,6 @@ export interface HouseholdProjection {
   /** Assumptions the scenario or household leaves out, filled with `PROJECTION_DEFAULTS`. */
   defaultsUsed: ProjectionDefaultName[];
 }
-
-/** What a projection assumes when neither the scenario nor the household says. */
-export const PROJECTION_DEFAULTS = {
-  retirementAge: 65,
-  lifeExpectancy: 100,
-  inflationRate: 0.02,
-  expectedReturnRate: 0.06,
-  cppStartAge: 70,
-  oasStartAge: 70,
-  annualExpenses: 60_000,
-  province: 'ON',
-} as const;
-
-export type ProjectionDefaultName = keyof typeof PROJECTION_DEFAULTS;
 
 const ENGINE_EXCLUDED_INCOME = new Set(['CPP', 'OAS']);
 
@@ -267,71 +254,6 @@ export function knownTfsaRoom(members: any[], today: Date = new Date()): { unuse
   return { unused: rooms.reduce((sum, room) => sum + Math.max(0, room), 0), people: rooms.length };
 }
 
-/** What one scenario changes about a stored income or expense. Unset fields keep the stored value. */
-export interface ScenarioRecordChange {
-  annualAmount?: number;
-  startAge?: number;
-  endAge?: number;
-}
-
-/**
- * The household as one scenario sees it: `memberRetirementAges` replaces the stored retirement
- * age of members other than the primary one (whose age is the scenario's `retirementAge`),
- * `memberBenefitStarts` gives a member their own CPP and OAS start ages, and `recordChanges` replaces an income's or expense's amount or ages. All are keyed by id.
- * An id that no longer exists changes nothing. Returns copies; the stored plan is untouched.
- */
-export function applyScenarioChanges<M extends any, E extends ProjectionExpense>(
-  members: M[],
-  expenses: E[] | null | undefined,
-  params: Record<string, any> | null | undefined,
-): { members: M[]; expenses: E[] | null | undefined } {
-  const ages: Record<string, number> = params?.memberRetirementAges ?? {};
-  const starts: Record<string, { cppStartAge?: number; oasStartAge?: number }> = params?.memberBenefitStarts ?? {};
-  const changes: Record<string, ScenarioRecordChange> = params?.recordChanges ?? {};
-  if (![ages, starts, changes].some((given) => Object.keys(given).length)) return { members, expenses };
-
-  const changed = <T extends { id?: string }>(record: T): T => {
-    const change = record.id ? changes[record.id] : undefined;
-    if (!change) return record;
-    return {
-      ...record,
-      ...(change.annualAmount != null ? { annualAmount: change.annualAmount } : {}),
-      ...(change.startAge != null ? { startAge: change.startAge } : {}),
-      ...(change.endAge != null ? { endAge: change.endAge } : {}),
-    };
-  };
-  return {
-    members: members.map((member: any) => ({
-      ...member,
-      ...(ages[member.id] != null ? { retirementAge: ages[member.id] } : {}),
-      ...(starts[member.id]?.cppStartAge != null ? { cppStartAge: starts[member.id].cppStartAge } : {}),
-      ...(starts[member.id]?.oasStartAge != null ? { oasStartAge: starts[member.id].oasStartAge } : {}),
-      ...(member.incomeSources ? { incomeSources: member.incomeSources.map(changed) } : {}),
-    })),
-    expenses: expenses?.map(changed),
-  };
-}
-
-/**
- * A scenario's parameters with one run's changes laid over them (ADR 0018). What is keyed by
- * id is merged id by id, so changing one person or record keeps the scenario's others.
- */
-export function withPlanChanges(params: Record<string, any>, changes: PlanChanges): Record<string, any> {
-  const byId = (name: 'recordChanges' | 'memberBenefitStarts' | 'loanPlans') => {
-    const merged: Record<string, object> = { ...params[name] };
-    for (const [id, change] of Object.entries(changes[name] ?? {})) merged[id] = { ...merged[id], ...change };
-    return merged;
-  };
-  return {
-    ...params,
-    ...changes,
-    memberRetirementAges: { ...params.memberRetirementAges, ...changes.memberRetirementAges },
-    memberBenefitStarts: byId('memberBenefitStarts'),
-    recordChanges: byId('recordChanges'),
-    ...(params.loanPlans || changes.loanPlans ? { loanPlans: byId('loanPlans') } : {}),
-  };
-}
-
 /**
  * The member whose ages the plan counts in: the one the household chose (ADR 0020), or else the
  * one with the highest total income.
@@ -354,7 +276,7 @@ export function primaryMemberOf<M extends { id: string; incomeSources?: { annual
  */
 export function buildHouseholdProjection(
   household: ProjectionHousehold,
-  parsedParams: Record<string, any> | null | undefined,
+  parsedParams: ScenarioParameters | null | undefined,
   storedExpenses?: ProjectionExpense[] | null,
   options: { today?: Date } = {},
 ): HouseholdProjection | null {
@@ -369,7 +291,7 @@ export function buildHouseholdProjection(
 
   if (!primaryMember) return null;
 
-  const p = parsedParams ?? {};
+  const p: ScenarioParameters = parsedParams ?? {};
   const currentAge = ageOn(primaryMember.dateOfBirth, today);
   const currentYear = today.getFullYear();
   const accounts = household.accounts ?? [];
@@ -508,27 +430,26 @@ export function buildHouseholdProjection(
     ...(tfsaRoom ? { tfsaRoom } : {}),
     nonRegContribution: Math.max(0, buckets.contributions.nonReg),
     ...(nonRegCost != null ? { nonRegInitialAcb: nonRegCost } : {}),
-    rrifConversionAge: p.rrifStartAge ?? 71,
-    nonRegTaxDragRate: p.nonRegTaxDragRate ?? 0,
-    investSurplus: p.investSurplus ?? false,
-    cashSavingsRate: cashRate ?? p.cashSavingsRate ?? 0.025,
+    rrifConversionAge: p.rrifStartAge ?? SCENARIO_DEFAULTS.rrifStartAge,
+    nonRegTaxDragRate: p.nonRegTaxDragRate ?? SCENARIO_DEFAULTS.nonRegTaxDragRate,
+    investSurplus: p.investSurplus ?? SCENARIO_DEFAULTS.investSurplus,
+    cashSavingsRate: cashRate ?? p.cashSavingsRate ?? SCENARIO_DEFAULTS.cashSavingsRate,
     ...(rrspRate != null ? { rrspReturnRate: rrspRate } : {}),
     ...(tfsaRate != null ? { tfsaReturnRate: tfsaRate } : {}),
     ...(nonRegRate != null ? { nonRegReturnRate: nonRegRate } : {}),
     ...(p.glidePathSteps?.length ? { glidePathSteps: p.glidePathSteps } : {}),
     ...(p.spendingPhases?.length ? { spendingPhases: p.spendingPhases } : {}),
     ...(p.provinceChanges?.length ? { provinceChanges: p.provinceChanges } : {}),
-    flexSpendingEnabled: p.flexSpending ?? false,
+    flexSpendingEnabled: p.flexSpending ?? SCENARIO_DEFAULTS.flexSpending,
     ...(p.flexFloor != null ? { flexSpendingFloor: p.flexFloor } : {}),
     ...(p.flexCeiling != null ? { flexSpendingCeiling: p.flexCeiling } : {}),
     ...spendingRulesOf(p.spendingRules),
-    withdrawalStrategy: p.withdrawalStrategy ?? 'oas-optimized',
+    withdrawalStrategy: p.withdrawalStrategy ?? SCENARIO_DEFAULTS.withdrawalStrategy,
     ...(p.withdrawalStrategy === 'custom' && p.withdrawalOrder?.length
       ? { withdrawalOrder: p.withdrawalOrder }
       : {}),
     ...(nonRegIncomeYield ? { nonRegIncomeYield } : {}),
     properties: toPropertyEntries(household.realEstateProperties),
-    ...(p.survivorCase ? { survivorCase: p.survivorCase } : {}),
   } as CashFlowInput;
   return { input, excludedAccounts: buckets.excluded, primaryMemberId: primaryMember.id, defaultsUsed };
 }
@@ -536,23 +457,9 @@ export function buildHouseholdProjection(
 /** The engine input alone, for callers that only need the payload. */
 export function buildProjectionPayload(
   household: ProjectionHousehold,
-  parsedParams: Record<string, any> | null | undefined,
+  parsedParams: ScenarioParameters | null | undefined,
   expenseItems?: ProjectionExpense[] | null,
   options: { today?: Date } = {},
 ): CashFlowInput | null {
   return buildHouseholdProjection(household, parsedParams, expenseItems, options)?.input ?? null;
-}
-
-/** Scenario parameters are stored as a JSON string; an unreadable one means defaults. */
-export function parseScenarioParameters(raw: unknown): Record<string, any> {
-  if (raw == null) return {};
-  if (typeof raw === 'string') {
-    try {
-      const parsed = JSON.parse(raw);
-      return parsed && typeof parsed === 'object' ? parsed : {};
-    } catch {
-      return {};
-    }
-  }
-  return typeof raw === 'object' ? (raw as Record<string, any>) : {};
 }

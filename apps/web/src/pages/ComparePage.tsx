@@ -10,6 +10,7 @@ import TrendingDownIcon from '@mui/icons-material/TrendingDown';
 import RemoveIcon from '@mui/icons-material/Remove';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { useApi } from '../hooks/useApi';
+import { parseScenarioParameters } from '@retiree-plan/finance-engine';
 import { buildProjectionPayload } from '../utils/buildProjectionPayload';
 import * as d3 from 'd3';
 import { useRef, useEffect } from 'react';
@@ -24,10 +25,7 @@ interface ProjectionYear {
   tfsaBalance?: number; nonRegBalance?: number; taxPaid?: number;
 }
 
-function parseParams(s: Scenario) {
-  try { return typeof s.parameters === 'string' ? JSON.parse(s.parameters) : s.parameters; }
-  catch { return {}; }
-}
+const parseParams = (s: Scenario) => parseScenarioParameters(s.parameters);
 
 const nw = (d: ProjectionYear) => d.totalNetWorth ?? d.netWorth ?? 0;
 

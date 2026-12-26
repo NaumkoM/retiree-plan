@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { runCashFlowProjection } from '../src/projection/cash-flow';
-import { applyScenarioChanges, buildProjectionPayload, withPlanChanges } from '../src/projection/household-input';
+import { buildProjectionPayload } from '../src/projection/household-input';
+import { applyScenarioChanges, withPlanChanges } from '../src/projection/scenario-assumptions';
 
 const today = new Date('2026-06-15T12:00:00');
 const household = {
