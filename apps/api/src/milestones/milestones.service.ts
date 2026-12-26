@@ -1,4 +1,5 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
+import { HouseholdAccess } from '../access/household-access';
 import { PrismaService } from '../prisma/prisma.service';
 
 export interface CreateMilestoneDto {
@@ -20,32 +21,38 @@ export interface UpdateMilestoneDto {
 
 @Injectable()
 export class MilestonesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly access: HouseholdAccess,
+  ) {}
 
-  async create(dto: CreateMilestoneDto) {
-    return this.prisma.milestoneEvent.create({ data: dto });
+  async create(dto: CreateMilestoneDto, userId: string) {
+    const householdId = await this.access.ownHousehold(dto.householdId, userId);
+    return this.prisma.milestoneEvent.create({
+      data: { ...this.access.storable('milestone', dto), householdId },
+    });
   }
 
-  async findByHousehold(householdId: string) {
+  async findByHousehold(householdId: string, userId: string) {
+    await this.access.ownHousehold(householdId, userId);
     return this.prisma.milestoneEvent.findMany({
       where: { householdId },
       orderBy: { age: 'asc' },
     });
   }
 
-  async findOne(id: string) {
-    const m = await this.prisma.milestoneEvent.findUnique({ where: { id } });
-    if (!m) throw new NotFoundException('Milestone not found');
-    return m;
+  async findOne(id: string, userId: string) {
+    await this.access.ownRecord('milestone', id, userId);
+    return this.prisma.milestoneEvent.findUniqueOrThrow({ where: { id } });
   }
 
-  async update(id: string, dto: UpdateMilestoneDto) {
-    await this.findOne(id);
-    return this.prisma.milestoneEvent.update({ where: { id }, data: dto });
+  async update(id: string, dto: UpdateMilestoneDto, userId: string) {
+    await this.access.ownRecord('milestone', id, userId);
+    return this.prisma.milestoneEvent.update({ where: { id }, data: this.access.storable('milestone', dto) });
   }
 
-  async remove(id: string) {
-    await this.findOne(id);
+  async remove(id: string, userId: string) {
+    await this.access.ownRecord('milestone', id, userId);
     return this.prisma.milestoneEvent.delete({ where: { id } });
   }
 }

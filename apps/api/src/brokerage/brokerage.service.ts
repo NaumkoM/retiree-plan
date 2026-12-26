@@ -1,4 +1,5 @@
-import { Injectable, Logger, BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, BadRequestException, NotFoundException } from '@nestjs/common';
+import { HouseholdAccess } from '../access/household-access';
 import { PrismaService } from '../prisma/prisma.service';
 import { encryptToken, decryptToken } from '../crypto/token-cipher';
 
@@ -28,7 +29,10 @@ export interface BrokeragePosition {
 export class BrokerageService {
   private readonly logger = new Logger(BrokerageService.name);
 
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private readonly access: HouseholdAccess,
+  ) {}
 
   // ── Connection management ─────────────────────────────────────────────────
 
@@ -252,11 +256,7 @@ export class BrokerageService {
     householdId: string,
   ): Promise<{ synced: number; provider: 'QUESTRADE' }> {
     // Verify the authenticated user owns the household before modifying its accounts.
-    const household = await this.prisma.household.findFirst({
-      where: { id: householdId, userId },
-      select: { id: true },
-    });
-    if (!household) throw new ForbiddenException('You do not have access to this household');
+    await this.access.ownHousehold(householdId, userId);
 
     const allPositions = await this.getQuestradePositions(userId);
 
@@ -324,6 +324,7 @@ export class BrokerageService {
     householdId: string,
     provider: BrokerageProvider,
   ): Promise<{ synced: number; provider: BrokerageProvider }> {
+    await this.access.ownHousehold(householdId, userId);
     if (provider === 'TD') {
       return { synced: 0, provider };
     }

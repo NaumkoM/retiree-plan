@@ -9,6 +9,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
+import { CurrentUser } from '../auth/current-user.decorator';
 import {
   MilestonesService,
   CreateMilestoneDto,
@@ -21,27 +22,27 @@ export class MilestonesController {
   constructor(private readonly svc: MilestonesService) {}
 
   @Post()
-  create(@Body() body: CreateMilestoneDto) {
-    return this.svc.create(body);
+  create(@Body() body: CreateMilestoneDto, @CurrentUser() user: { id: string }) {
+    return this.svc.create(body, user.id);
   }
 
   @Get('household/:householdId')
-  findByHousehold(@Param('householdId') householdId: string) {
-    return this.svc.findByHousehold(householdId);
+  findByHousehold(@Param('householdId') householdId: string, @CurrentUser() user: { id: string }) {
+    return this.svc.findByHousehold(householdId, user.id);
   }
 
   @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.svc.findOne(id);
+  findOne(@Param('id') id: string, @CurrentUser() user: { id: string }) {
+    return this.svc.findOne(id, user.id);
   }
 
   @Put(':id')
-  update(@Param('id') id: string, @Body() body: UpdateMilestoneDto) {
-    return this.svc.update(id, body);
+  update(@Param('id') id: string, @Body() body: UpdateMilestoneDto, @CurrentUser() user: { id: string }) {
+    return this.svc.update(id, body, user.id);
   }
 
   @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.svc.remove(id);
+  remove(@Param('id') id: string, @CurrentUser() user: { id: string }) {
+    return this.svc.remove(id, user.id);
   }
 }

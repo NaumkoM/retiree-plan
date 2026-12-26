@@ -1,4 +1,5 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
+import { HouseholdAccess } from '../access/household-access';
 import { PrismaService } from '../prisma/prisma.service';
 
 export interface CreateExpenseDto {
@@ -22,29 +23,35 @@ export interface UpdateExpenseDto {
 
 @Injectable()
 export class ExpensesService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private readonly access: HouseholdAccess,
+  ) {}
 
-  async create(data: CreateExpenseDto) {
-    return this.prisma.expense.create({ data });
+  async create(data: CreateExpenseDto, userId: string) {
+    const householdId = await this.access.ownHousehold(data.householdId, userId);
+    return this.prisma.expense.create({
+      data: { ...this.access.storable('expense', data), householdId },
+    });
   }
 
-  async findByHousehold(householdId: string) {
+  async findByHousehold(householdId: string, userId: string) {
+    await this.access.ownHousehold(householdId, userId);
     return this.prisma.expense.findMany({ where: { householdId }, orderBy: { category: 'asc' } });
   }
 
-  async findOne(id: string) {
-    const expense = await this.prisma.expense.findUnique({ where: { id } });
-    if (!expense) throw new NotFoundException('Expense not found');
-    return expense;
+  async findOne(id: string, userId: string) {
+    await this.access.ownRecord('expense', id, userId);
+    return this.prisma.expense.findUniqueOrThrow({ where: { id } });
   }
 
-  async update(id: string, data: UpdateExpenseDto) {
-    await this.findOne(id);
-    return this.prisma.expense.update({ where: { id }, data });
+  async update(id: string, data: UpdateExpenseDto, userId: string) {
+    await this.access.ownRecord('expense', id, userId);
+    return this.prisma.expense.update({ where: { id }, data: this.access.storable('expense', data) });
   }
 
-  async remove(id: string) {
-    await this.findOne(id);
+  async remove(id: string, userId: string) {
+    await this.access.ownRecord('expense', id, userId);
     return this.prisma.expense.delete({ where: { id } });
   }
 }

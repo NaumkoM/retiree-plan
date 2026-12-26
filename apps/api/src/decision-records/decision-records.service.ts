@@ -1,8 +1,8 @@
 import {
   Injectable,
-  NotFoundException,
   BadRequestException,
 } from '@nestjs/common';
+import { HouseholdAccess } from '../access/household-access';
 import { PrismaService } from '../prisma/prisma.service';
 
 export interface CreateDecisionRecordDto {
@@ -48,13 +48,30 @@ interface DecisionEdge {
 
 @Injectable()
 export class DecisionRecordsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly access: HouseholdAccess,
+  ) {}
 
-  async create(dto: CreateDecisionRecordDto) {
-    const { relatedDecisionIds, ...rest } = dto;
+  /** A decision may only point at others of its household: whoever reads it is shown the ones it points at. */
+  private async checkLinks(householdId: string, dto: UpdateDecisionRecordDto) {
+    const linked = [...(dto.relatedDecisionIds ?? []), ...(dto.supersededById == null ? [] : [dto.supersededById])];
+    for (const id of linked) {
+      if (!(await this.access.holds(householdId, 'decision', id))) {
+        throw new BadRequestException('A decision can only be linked to another one in the same household');
+      }
+    }
+  }
+
+  async create(dto: CreateDecisionRecordDto, userId: string) {
+    const householdId = await this.access.ownHousehold(dto.householdId, userId);
+    const { relatedDecisionIds } = dto;
+    const rest = this.access.storable('decision', dto);
+    await this.checkLinks(householdId, dto);
     const record = await this.prisma.decisionRecord.create({
       data: {
         ...rest,
+        householdId,
         decisionDate: rest.decisionDate ? new Date(rest.decisionDate) : null,
         reviewDate: rest.reviewDate ? new Date(rest.reviewDate) : null,
         ...(relatedDecisionIds?.length
@@ -73,7 +90,9 @@ export class DecisionRecordsService {
   async findByHousehold(
     householdId: string,
     filters: { status?: string; category?: string },
+    userId: string,
   ) {
+    await this.access.ownHousehold(householdId, userId);
     return this.prisma.decisionRecord.findMany({
       where: {
         householdId,
@@ -85,9 +104,10 @@ export class DecisionRecordsService {
     });
   }
 
-  async findOne(id: string, householdId: string) {
-    const record = await this.prisma.decisionRecord.findFirst({
-      where: { id, householdId },
+  async findOne(id: string, userId: string) {
+    await this.access.ownRecord('decision', id, userId);
+    return this.prisma.decisionRecord.findUniqueOrThrow({
+      where: { id },
       include: {
         relatedTo: true,
         relatedFrom: true,
@@ -95,13 +115,13 @@ export class DecisionRecordsService {
         supersedes: true,
       },
     });
-    if (!record) throw new NotFoundException('Decision record not found');
-    return record;
   }
 
-  async update(id: string, householdId: string, dto: UpdateDecisionRecordDto) {
-    await this.findOne(id, householdId);
-    const { relatedDecisionIds, ...rest } = dto;
+  async update(id: string, dto: UpdateDecisionRecordDto, userId: string) {
+    const { householdId } = await this.access.ownRecord('decision', id, userId);
+    const { relatedDecisionIds } = dto;
+    const rest = this.access.storable('decision', dto);
+    await this.checkLinks(householdId, dto);
     return this.prisma.decisionRecord.update({
       where: { id },
       data: {
@@ -130,8 +150,8 @@ export class DecisionRecordsService {
     });
   }
 
-  async remove(id: string, householdId: string) {
-    await this.findOne(id, householdId);
+  async remove(id: string, userId: string) {
+    await this.access.ownRecord('decision', id, userId);
     return this.prisma.decisionRecord.delete({ where: { id } });
   }
 
@@ -141,10 +161,10 @@ export class DecisionRecordsService {
    */
   async supersede(
     id: string,
-    householdId: string,
-    replacementDto?: CreateDecisionRecordDto,
+    replacementDto: CreateDecisionRecordDto | undefined,
+    userId: string,
   ) {
-    const existing = await this.findOne(id, householdId);
+    const existing = await this.findOne(id, userId);
     if (existing.status === 'SUPERSEDED') {
       throw new BadRequestException('Record is already superseded');
     }
@@ -153,8 +173,8 @@ export class DecisionRecordsService {
     if (replacementDto) {
       replacement = await this.create({
         ...replacementDto,
-        householdId,
-      });
+        householdId: existing.householdId,
+      }, userId);
     }
 
     const superseded = await this.prisma.decisionRecord.update({
@@ -169,7 +189,8 @@ export class DecisionRecordsService {
   }
 
   /** Returns adjacency lists for the mind-map visualisation. */
-  async getGraph(householdId: string): Promise<DecisionGraphResponse> {
+  async getGraph(householdId: string, userId: string): Promise<DecisionGraphResponse> {
+    await this.access.ownHousehold(householdId, userId);
     const records = await this.prisma.decisionRecord.findMany({
       where: { householdId },
       include: { relatedTo: true, supersedes: true },
@@ -209,7 +230,8 @@ export class DecisionRecordsService {
   }
 
   /** All records with a reviewDate on or before today. */
-  async getDueForReview(householdId: string) {
+  async getDueForReview(householdId: string, userId: string) {
+    await this.access.ownHousehold(householdId, userId);
     return this.prisma.decisionRecord.findMany({
       where: {
         householdId,

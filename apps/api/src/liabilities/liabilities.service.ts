@@ -1,5 +1,6 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { engineBucketOf } from '@retiree-plan/shared';
+import { HouseholdAccess } from '../access/household-access';
 import { PrismaService } from '../prisma/prisma.service';
 
 export const LIABILITY_TYPES = [
@@ -41,25 +42,14 @@ function num(value: unknown, field: string, opts: { min?: number; max?: number; 
 
 @Injectable()
 export class LiabilitiesService {
-  constructor(private readonly prisma: PrismaService) {}
-
-  /** The household must belong to the signed-in user. */
-  private async ensureHousehold(householdId: string, userId: string) {
-    if (!householdId) throw new BadRequestException('householdId is required');
-    const household = await this.prisma.household.findFirst({
-      where: { id: householdId, userId },
-      select: { id: true },
-    });
-    if (!household) throw new NotFoundException('Household not found');
-  }
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly access: HouseholdAccess,
+  ) {}
 
   private async ensureMember(memberId: string | null | undefined, householdId: string) {
     if (memberId == null || memberId === '') return;
-    const member = await this.prisma.householdMember.findFirst({
-      where: { id: memberId, householdId },
-      select: { id: true },
-    });
-    if (!member) throw new BadRequestException('memberId is not a member of this household');
+    if (!(await this.access.holds(householdId, 'member', memberId))) throw new BadRequestException('memberId is not a member of this household');
   }
 
   /** Only an account sold as non-registered savings can be wound down with its loan (ADR 0021). */
@@ -105,12 +95,12 @@ export class LiabilitiesService {
   }
 
   async findByHousehold(householdId: string, userId: string) {
-    await this.ensureHousehold(householdId, userId);
+    await this.access.ownHousehold(householdId, userId);
     return this.prisma.liability.findMany({ where: { householdId }, orderBy: { createdAt: 'asc' } });
   }
 
   async create(dto: CreateLiabilityDto, userId: string) {
-    await this.ensureHousehold(dto.householdId, userId);
+    await this.access.ownHousehold(dto.householdId, userId);
     if (dto.name === undefined) throw new BadRequestException('name is required');
     if (dto.balance === undefined) throw new BadRequestException('balance is required');
     const data = this.clean(dto);
@@ -121,16 +111,8 @@ export class LiabilitiesService {
     });
   }
 
-  private async findOwned(id: string, userId: string) {
-    const liability = await this.prisma.liability.findFirst({
-      where: { id, household: { userId } },
-    });
-    if (!liability) throw new NotFoundException('Debt not found');
-    return liability;
-  }
-
   async update(id: string, input: LiabilityInput, userId: string) {
-    const existing = await this.findOwned(id, userId);
+    const existing = await this.access.ownRecord('debt', id, userId);
     const data = this.clean(input);
     await this.ensureMember(data.memberId as string | null | undefined, existing.householdId);
     await this.ensureInvestmentAccount(data.investmentAccountId as string | null | undefined, existing.householdId);
@@ -138,7 +120,7 @@ export class LiabilitiesService {
   }
 
   async remove(id: string, userId: string) {
-    await this.findOwned(id, userId);
+    await this.access.ownRecord('debt', id, userId);
     return this.prisma.liability.delete({ where: { id } });
   }
 }

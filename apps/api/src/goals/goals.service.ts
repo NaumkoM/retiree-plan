@@ -1,4 +1,5 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
+import { HouseholdAccess } from '../access/household-access';
 import { PrismaService } from '../prisma/prisma.service';
 
 export interface CreateGoalDto {
@@ -22,34 +23,40 @@ export interface UpdateGoalDto {
 
 @Injectable()
 export class GoalsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly access: HouseholdAccess,
+  ) {}
 
-  async create(dto: CreateGoalDto) {
-    return this.prisma.goal.create({ data: dto });
+  async create(dto: CreateGoalDto, userId: string) {
+    const householdId = await this.access.ownHousehold(dto.householdId, userId);
+    return this.prisma.goal.create({
+      data: { ...this.access.storable('goal', dto), householdId },
+    });
   }
 
-  async findByHousehold(householdId: string) {
+  async findByHousehold(householdId: string, userId: string) {
+    await this.access.ownHousehold(householdId, userId);
     return this.prisma.goal.findMany({
       where: { householdId },
       orderBy: { createdAt: 'asc' },
     });
   }
 
-  async findOne(id: string, householdId: string) {
-    const goal = await this.prisma.goal.findFirst({
-      where: { id, householdId },
+  async findOne(id: string, userId: string) {
+    await this.access.ownRecord('goal', id, userId);
+    return this.prisma.goal.findUniqueOrThrow({
+      where: { id },
     });
-    if (!goal) throw new NotFoundException('Goal not found');
-    return goal;
   }
 
-  async update(id: string, householdId: string, dto: UpdateGoalDto) {
-    await this.findOne(id, householdId);
-    return this.prisma.goal.update({ where: { id }, data: dto });
+  async update(id: string, dto: UpdateGoalDto, userId: string) {
+    await this.access.ownRecord('goal', id, userId);
+    return this.prisma.goal.update({ where: { id }, data: this.access.storable('goal', dto) });
   }
 
-  async remove(id: string, householdId: string) {
-    await this.findOne(id, householdId);
+  async remove(id: string, userId: string) {
+    await this.access.ownRecord('goal', id, userId);
     return this.prisma.goal.delete({ where: { id } });
   }
 }

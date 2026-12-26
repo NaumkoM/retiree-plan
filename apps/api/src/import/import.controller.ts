@@ -3,17 +3,17 @@ import {
   Post,
   Body,
   UseGuards,
-  Req,
   UseInterceptors,
   UploadedFile,
   BadRequestException,
-  ForbiddenException,
   HttpCode,
 } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Request } from 'express';
 import path from 'path';
+import { HouseholdAccess } from '../access/household-access';
+import { CurrentUser } from '../auth/current-user.decorator';
 import { ImportService, ApplyOFXAccount } from './import.service';
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
@@ -56,16 +56,10 @@ const VALID_ACCOUNT_TYPES = new Set([
 @Controller('import')
 @UseGuards(AuthGuard('jwt'))
 export class ImportController {
-  constructor(private readonly importService: ImportService) {}
-
-  // ── Ownership guard ────────────────────────────────────────────────────────
-
-  /** Throws ForbiddenException if the authenticated user does not own the household. */
-  private async assertHouseholdOwnership(req: Request, householdId: string): Promise<void> {
-    const userId: string = (req.user as any)?.id ?? (req.user as any)?.sub;
-    if (!userId) throw new ForbiddenException('User identity could not be determined');
-    await this.importService.assertHouseholdOwnership(userId, householdId);
-  }
+  constructor(
+    private readonly importService: ImportService,
+    private readonly access: HouseholdAccess,
+  ) {}
 
   // ══════════════════════════════════════════════════════════════════════════
   // OFX / QFX
@@ -81,7 +75,7 @@ export class ImportController {
     }),
   )
   async previewOFX(
-    @Req() req: Request,
+    @CurrentUser() user: { id: string },
     @UploadedFile() file: Express.Multer.File | undefined,
     @Body('householdId') householdId: string,
   ) {
@@ -91,14 +85,14 @@ export class ImportController {
       );
     }
     if (!householdId) throw new BadRequestException('householdId is required');
-    await this.assertHouseholdOwnership(req, householdId);
+    await this.access.ownHousehold(householdId, user.id);
     return this.importService.previewOFX(householdId, file.buffer);
   }
 
   @Post('ofx/apply')
   @HttpCode(200)
   async applyOFX(
-    @Req() req: Request,
+    @CurrentUser() user: { id: string },
     @Body()
     body: {
       householdId: string;
@@ -109,7 +103,7 @@ export class ImportController {
     if (!Array.isArray(body.accounts) || body.accounts.length === 0) {
       throw new BadRequestException('accounts array is required and must not be empty');
     }
-    await this.assertHouseholdOwnership(req, body.householdId);
+    await this.access.ownHousehold(body.householdId, user.id);
 
     // Validate each account entry before calling the service
     for (const acc of body.accounts) {
@@ -142,20 +136,20 @@ export class ImportController {
     }),
   )
   async previewWealthsimpleCSV(
-    @Req() req: Request,
+    @CurrentUser() user: { id: string },
     @UploadedFile() file: Express.Multer.File | undefined,
     @Body('householdId') householdId: string,
   ) {
     if (!file) throw new BadRequestException('No file received');
     if (!householdId) throw new BadRequestException('householdId is required');
-    await this.assertHouseholdOwnership(req, householdId);
+    await this.access.ownHousehold(householdId, user.id);
     return this.importService.previewWealthsimpleCSV(householdId, file.buffer);
   }
 
   @Post('csv/wealthsimple/apply')
   @HttpCode(200)
   async applyWealthsimpleCSV(
-    @Req() req: Request,
+    @CurrentUser() user: { id: string },
     @Body()
     body: {
       householdId: string;
@@ -166,7 +160,7 @@ export class ImportController {
     if (!Array.isArray(body.accounts) || body.accounts.length === 0) {
       throw new BadRequestException('accounts array is required and must not be empty');
     }
-    await this.assertHouseholdOwnership(req, body.householdId);
+    await this.access.ownHousehold(body.householdId, user.id);
 
     for (const acc of body.accounts) {
       if (acc.skip) continue;
@@ -195,20 +189,20 @@ export class ImportController {
     }),
   )
   async previewMonarchCSV(
-    @Req() req: Request,
+    @CurrentUser() user: { id: string },
     @UploadedFile() file: Express.Multer.File | undefined,
     @Body('householdId') householdId: string,
   ) {
     if (!file) throw new BadRequestException('No file received');
     if (!householdId) throw new BadRequestException('householdId is required');
-    await this.assertHouseholdOwnership(req, householdId);
+    await this.access.ownHousehold(householdId, user.id);
     return this.importService.previewMonarchCSV(householdId, file.buffer);
   }
 
   @Post('csv/monarch/apply')
   @HttpCode(200)
   async applyMonarchCSV(
-    @Req() req: Request,
+    @CurrentUser() user: { id: string },
     @Body()
     body: {
       householdId: string;
@@ -219,7 +213,7 @@ export class ImportController {
     if (!Array.isArray(body.expenses) || body.expenses.length === 0) {
       throw new BadRequestException('expenses array is required and must not be empty');
     }
-    await this.assertHouseholdOwnership(req, body.householdId);
+    await this.access.ownHousehold(body.householdId, user.id);
 
     for (const e of body.expenses) {
       if (!Number.isFinite(e.annualAmount) || e.annualAmount < 0 || e.annualAmount > 1e8) {

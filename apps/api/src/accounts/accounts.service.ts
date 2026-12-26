@@ -1,9 +1,13 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
+import { HouseholdAccess } from '../access/household-access';
 import { PrismaService } from '../prisma/prisma.service';
 
 @Injectable()
 export class AccountsService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private readonly access: HouseholdAccess,
+  ) {}
 
   private normalizeHistoryEntries(
     entries: Array<{
@@ -72,8 +76,9 @@ export class AccountsService {
       primaryPercentage?: number | null;
       secondaryPercentage?: number | null;
     }>;
-  }) {
+  }, userId: string) {
     const normalizedHistory = this.normalizeHistoryEntries(data.taxAttributionHistory);
+    const householdId = await this.access.ownHousehold(data.householdId, userId);
     return this.prisma.account.create({
       data: {
         name: data.name,
@@ -88,7 +93,7 @@ export class AccountsService {
         alternativesPercent: data.alternativesPercent ?? null,
         cashPercent: data.cashPercent ?? null,
         currency: data.currency ?? 'CAD',
-        householdId: data.householdId,
+        householdId,
         ynabAccountId: data.ynabAccountId ?? null,
         ynabAccountName: data.ynabAccountName ?? null,
         brokerageAccountId:   data.brokerageAccountId ?? null,
@@ -106,7 +111,8 @@ export class AccountsService {
     });
   }
 
-  async findByHousehold(householdId: string) {
+  async findByHousehold(householdId: string, userId: string) {
+    await this.access.ownHousehold(householdId, userId);
     return this.prisma.account.findMany({
       where: { householdId },
       include: {
@@ -117,8 +123,9 @@ export class AccountsService {
     });
   }
 
-  async findOne(id: string) {
-    const account = await this.prisma.account.findUnique({
+  async findOne(id: string, userId: string) {
+    await this.access.ownRecord('account', id, userId);
+    return this.prisma.account.findUniqueOrThrow({
       where: { id },
       include: {
         taxAttributionHistory: {
@@ -126,8 +133,6 @@ export class AccountsService {
         },
       },
     });
-    if (!account) throw new NotFoundException('Account not found');
-    return account;
   }
 
   async update(id: string, data: {
@@ -155,10 +160,10 @@ export class AccountsService {
       primaryPercentage?: number | null;
       secondaryPercentage?: number | null;
     }>;
-  }) {
-    await this.findOne(id);
-    const { taxAttributionHistory, ...rest } = data;
-    const updateData: any = { ...rest };
+  }, userId: string) {
+    await this.access.ownRecord('account', id, userId);
+    const { taxAttributionHistory } = data;
+    const updateData: any = this.access.storable('account', data);
     if (taxAttributionHistory) {
       updateData.taxAttributionHistory = {
         deleteMany: {},
@@ -176,8 +181,8 @@ export class AccountsService {
     });
   }
 
-  async remove(id: string) {
-    await this.findOne(id);
+  async remove(id: string, userId: string) {
+    await this.access.ownRecord('account', id, userId);
     return this.prisma.account.delete({ where: { id } });
   }
 }
