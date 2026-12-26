@@ -1,0 +1,36 @@
+name: Tests
+
+# Every package's tests on every pull request. GitHub-hosted runners only: this repository is public,
+# and a self-hosted runner would let anyone's pull request run code on that machine.
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Build and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      # The API's tests import the generated database client; every package reads the built ones.
+      - run: npx prisma generate --config prisma.config.ts --schema prisma/schema.prisma
+      - run: npm run build -w packages/shared -w packages/finance-engine -w apps/api -w apps/web
+      - run: npm test -w packages/shared -w packages/finance-engine -w apps/api -w apps/web

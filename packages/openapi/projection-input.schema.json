@@ -625,6 +625,13 @@
                       "with-savings",
                       "last"
                     ]
+                  },
+                  "spareSavings": {
+                    "type": "string",
+                    "enum": [
+                      "invest",
+                      "repay-loan"
+                    ]
                   }
                 },
                 "required": [
@@ -1349,6 +1356,13 @@
                     "enum": [
                       "with-savings",
                       "last"
+                    ]
+                  },
+                  "spareSavings": {
+                    "type": "string",
+                    "enum": [
+                      "invest",
+                      "repay-loan"
                     ]
                   }
                 },
