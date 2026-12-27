@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { runCashFlowProjection, type CashFlowInput } from '../src/projection/cash-flow.js';
 import { inTodaysDollars } from '../src/projection/todays-dollars.js';
 import { backtestPlan, guardrailsOnPlan, successWith } from '../src/simulation/plan-simulations.js';
-import { finish, marketRuns, marketTrials } from '../src/simulation/markets.js';
+import { marketRuns, marketTrials } from '../src/simulation/markets.js';
 import { runHistoricalBootstrapSimulation } from '../src/simulation/historical-bootstrap.js';
 import { runMonteCarloSimulation } from '../src/simulation/monte-carlo.js';
 import { withRetirementSpending } from '../src/projection/retirement-spending.js';
@@ -151,16 +151,12 @@ describe('marketRuns', () => {
   it('counts the markets the plan lasts in, and leaves out the ones skipped', () => {
     const seen: number[] = [];
     let lasted = 0;
-    const count = finish(marketRuns(plan, { returns }, ({ index, years, shortfallIndex }) => {
+    const count = marketRuns(plan, { returns }, ({ index, years, shortfallIndex }) => {
       seen.push(index);
       expect(years).toHaveLength(41);
       if (shortfallIndex === -1) lasted++;
-    }, (index) => index % 2 === 1));
+    }, (index) => index % 2 === 1);
     expect(seen).toEqual(returns.map((_, i) => i).filter((i) => i % 2 === 0));
     expect(count).toBe(lasted);
-  });
-
-  it('pauses every ten runs', () => {
-    expect([...marketRuns(plan, { returns })]).toHaveLength(2);
   });
 });

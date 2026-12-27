@@ -6,7 +6,7 @@ import type { ProjectionYear } from '@retiree-plan/shared';
 import { resolveReturnRate, runCashFlowProjection, type CashFlowInput } from '../projection/cash-flow.js';
 import { retiredFrom, withRetirementSpending } from '../projection/retirement-spending.js';
 import { inTodaysDollars } from '../projection/todays-dollars.js';
-import { finish, marketRuns, marketTrials, normalRandom, randomFrom } from './markets.js';
+import { marketRuns, marketTrials, normalRandom, randomFrom } from './markets.js';
 
 /** Every account together, before debts. */
 const savingsOf = (y: ProjectionYear) => y.rrspBalance + y.tfsaBalance + y.nonRegBalance + (y.cashBalance ?? 0);
@@ -80,7 +80,7 @@ export function backtestPlan(
         : blended.get(firstYear + i + age - from) ?? average;
     }));
   const windows: BacktestWindow[] = [];
-  const lasted = finish(marketRuns(plan, { returns, oneMixFrom: from }, ({ index, years, shortfallIndex }) => {
+  const lasted = marketRuns(plan, { returns, oneMixFrom: from }, ({ index, years, shortfallIndex }) => {
     const balanceByYear = inTodaysDollars(
       years.map((y) => ({ year: y.year, age: y.age, balance: savingsOf(y) })), plan.inflationRate,
     ).filter((y) => y.age >= from);
@@ -91,7 +91,7 @@ export function backtestPlan(
       finalBalance: balanceByYear.at(-1)?.balance ?? 0,
       balanceByYear,
     });
-  }));
+  });
 
   // Running short sooner is worse; between two that last, the smaller end balance is.
   const ranked = [...windows].sort(
@@ -234,6 +234,6 @@ export function successWith(
   const returns = marketTrials({
     ...input, stdDevReturn: mix('stdDev'), trials: options.trials ?? 200, seed: options.seed ?? 42,
   });
-  const lasted = finish(marketRuns(input, { returns, oneMixFrom: plan.currentAge }));
+  const lasted = marketRuns(input, { returns, oneMixFrom: plan.currentAge });
   return Math.round((lasted / returns.length) * 1000) / 10;
 }

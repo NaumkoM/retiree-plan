@@ -1,5 +1,5 @@
 import type { MonteCarloResult } from '@retiree-plan/shared';
-import { finish, marketRuns, marketTrials, type MarketTrialsInput } from './markets.js';
+import { marketRuns, marketTrials, type MarketTrialsInput } from './markets.js';
 
 export type MonteCarloInput = MarketTrialsInput;
 
@@ -16,11 +16,11 @@ export function runMonteCarloSimulation(input: MonteCarloInput): MonteCarloResul
     new Array<number>(numYears).fill(0),
   );
 
-  const successCount = finish(marketRuns(input, { returns: markets }, ({ index, years }) => {
+  const successCount = marketRuns(input, { returns: markets }, ({ index, years }) => {
     for (let y = 0; y < years.length; y++) {
       allTrialNetWorth[index][y] = years[y].totalNetWorth;
     }
-  }));
+  });
 
   // Calculate percentiles by year
   const distributionByYear = [];

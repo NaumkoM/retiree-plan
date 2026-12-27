@@ -4,7 +4,6 @@ import {
   buildHouseholdProjection,
   changeWithoutEffect,
   compareRetirementAges,
-  levelIncomeSearch,
   findMaxSpending,
   findNextMoves,
   fundGoals,
@@ -21,9 +20,9 @@ import {
 import { planChangesSchema, survivorCaseSchema, type PlanChanges, type ScenarioParameters } from '@retiree-plan/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { checkProjectionInput } from './projection-contract';
+import { LongWork } from './long-work';
 import { ProjectionsService } from './projections.service';
 import { RecentAnswers } from './recent-answers';
-import { waitingRoom } from './waiting-room';
 
 /**
  * One question about the stored plan: which scenario, what this run alone changes in it, and
@@ -61,6 +60,7 @@ export interface BuiltHouseholdProjection extends HouseholdProjection {
 @Injectable()
 export class HouseholdProjectionService {
   private readonly recent = new RecentAnswers();
+  private readonly longWork = new LongWork();
 
   constructor(
     private prisma: PrismaService,
@@ -204,16 +204,7 @@ export class HouseholdProjectionService {
       ...(options.trials != null ? { trials: clampTrials(options.trials) } : {}),
       stdDevReturn: built.parameters.volatility ?? SCENARIO_DEFAULTS.volatility,
     };
-    const answer = await this.recent.get(['level-income', built.input, search], async () => {
-      const steps = levelIncomeSearch(built.input, search);
-      let step = steps.next();
-      while (!step.done) {
-        // This takes many seconds, so it steps aside while anything else is being answered.
-        await waitingRoom.quiet();
-        step = steps.next();
-      }
-      return step.value;
-    });
+    const answer = await this.recent.get(['level-income', built.input, search], () => this.longWork.levelIncome(built.input, search));
     return {
       scenario: built.scenario,
       excludedAccounts: built.excludedAccounts,

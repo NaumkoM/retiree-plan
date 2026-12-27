@@ -7,8 +7,8 @@
  * (ADR 0026).
  */
 import type { Province } from '@retiree-plan/shared';
-import { calculateOasBenefit } from '../benefits/government.js';
-import { calculateTaxOwed, type TaxResult } from '../tax/canadian-tax.js';
+import { prepareOasBenefit } from '../benefits/government.js';
+import { prepareTaxOwed, type TaxResult } from '../tax/canadian-tax.js';
 import type { CashFlowInput } from './cash-flow.js';
 
 /** Where someone lives at the primary member's age: the household's latest move, or their own province before any. */
@@ -96,35 +96,54 @@ export interface MemberTaxResult {
   pensionSplit: number;
 }
 
-/** One person's tax and OAS after `moved` of pension income came from (or went to) their spouse. */
-function taxMember(p: MemberTaxInput, moved: number, taxIndex: number, year?: number): MemberTaxResult {
-  const income = p.incomeBeforeOas + moved;
-  const oas = p.oasGross > 0
-    ? calculateOasBenefit({
-        startAge: p.oasStartAge,
-        yearsOfResidency: p.oasResidencyYears,
-        netIncome: income + p.oasGross,
-        age: p.age,
-        indexFactor: taxIndex,
-        year,
-      })
-    : 0;
-  const taxable = Math.max(0, income + oas);
-  const t = calculateTaxOwed(taxable, p.province, taxIndex, {
-    age: p.age,
-    eligiblePensionIncome: Math.max(0, p.eligiblePension + moved),
-    payrollCreditAmount: p.payrollCreditAmount,
-    employmentAmount: p.employmentAmount,
-  }, year);
+/** One person's year with only their income still open: what a simulation asks thousands of times. */
+interface PreparedMember {
+  payer: TaxPayer;
+  oasOn: (netIncome: number) => number;
+  taxOn: ReturnType<typeof prepareTaxOwed>;
+}
+
+function prepareMember(payer: TaxPayer, taxIndex: number, year?: number): PreparedMember {
   return {
-    id: p.id,
+    payer,
+    oasOn: payer.oasGross > 0
+      ? prepareOasBenefit({
+          startAge: payer.oasStartAge, yearsOfResidency: payer.oasResidencyYears, age: payer.age, indexFactor: taxIndex, year,
+        })
+      : () => 0,
+    taxOn: prepareTaxOwed(payer.province, taxIndex, {
+      age: payer.age, payrollCreditAmount: payer.payrollCreditAmount, employmentAmount: payer.employmentAmount,
+    }, year),
+  };
+}
+
+/** Income before OAS, and the part of it that is eligible pension income, before any splitting. */
+interface MemberIncome {
+  incomeBeforeOas: number;
+  eligiblePension: number;
+}
+
+/** One person's tax and OAS after `moved` of pension income came from (or went to) their spouse. */
+function taxMember({ payer, oasOn, taxOn }: PreparedMember, mine: MemberIncome, moved: number): MemberTaxResult {
+  const income = mine.incomeBeforeOas + moved;
+  const oas = oasOn(income + payer.oasGross);
+  const taxable = Math.max(0, income + oas);
+  const t = taxOn(taxable, Math.max(0, mine.eligiblePension + moved));
+  return {
+    id: payer.id,
     taxable,
     oas,
-    oasClawback: Math.max(0, p.oasGross - oas),
+    oasClawback: Math.max(0, payer.oasGross - oas),
     tax: t.totalTax,
     federalTax: t.federalTax,
     pensionSplit: moved,
   };
+}
+
+/** The two oldest adults, who can split pension income, by their place in the list. */
+function splitters(payers: readonly TaxPayer[]): [number, number] | null {
+  const adults = payers.map((_, i) => i).filter((i) => payers[i].adult).sort((a, b) => payers[b].age - payers[a].age);
+  return adults.length < 2 ? null : [adults[0], adults[1]];
 }
 
 /**
@@ -143,34 +162,39 @@ export function taxMembersWithPensionSplitting(
   taxIndex: number,
   year?: number,
 ): MemberTaxResult[] {
-  const adults = people.filter((p) => p.adult).sort((a, b) => b.age - a.age).slice(0, 2);
-  const unsplit = people.map((p) => taxMember(p, 0, taxIndex, year));
-  if (adults.length < 2) return unsplit;
-  const [a, b] = adults;
-  if (a.eligiblePension <= 0 && b.eligiblePension <= 0) return unsplit;
+  return taxHousehold(people.map((p) => prepareMember(p, taxIndex, year)), splitters(people), people);
+}
+
+function taxHousehold(
+  members: readonly PreparedMember[], spouses: [number, number] | null, incomes: readonly MemberIncome[],
+): MemberTaxResult[] {
+  const results = members.map((m, i) => taxMember(m, incomes[i], 0));
+  if (!spouses) return results;
+  const [a, b] = spouses;
+  if (incomes[a].eligiblePension <= 0 && incomes[b].eligiblePension <= 0) return results;
 
   // What a split is judged by: the household's tax, less the OAS it keeps. Only the two spouses'
   // tax changes with the split.
   const costWith = (forA: MemberTaxResult, forB: MemberTaxResult) => {
     let cost = 0;
-    for (let i = 0; i < people.length; i++) {
-      const r = people[i] === a ? forA : people[i] === b ? forB : unsplit[i];
+    for (let i = 0; i < results.length; i++) {
+      const r = i === a ? forA : i === b ? forB : results[i];
       cost += r.tax - r.oas;
     }
     return cost;
   };
-  let bestA = unsplit[people.indexOf(a)];
-  let bestB = unsplit[people.indexOf(b)];
+  let bestA = results[a];
+  let bestB = results[b];
   let bestCost = costWith(bestA, bestB);
   let bestFraction = 0;
   // fraction > 0 moves from a to b; < 0 moves from b to a.
   const tryFraction = (f: number) => {
     if (f > PENSION_SPLIT_MAX || f < -PENSION_SPLIT_MAX) return;
-    const amount = f >= 0 ? f * a.eligiblePension : -f * b.eligiblePension;
+    const amount = f >= 0 ? f * incomes[a].eligiblePension : -f * incomes[b].eligiblePension;
     if (amount <= 0) return;
     const toA = f >= 0 ? -amount : amount;
-    const forA = taxMember(a, toA, taxIndex, year);
-    const forB = taxMember(b, -toA, taxIndex, year);
+    const forA = taxMember(members[a], incomes[a], toA);
+    const forB = taxMember(members[b], incomes[b], -toA);
     const cost = costWith(forA, forB);
     if (cost < bestCost - 0.5) {
       bestA = forA;
@@ -183,7 +207,9 @@ export function taxMembersWithPensionSplitting(
   for (let i = -5; i <= 5; i++) if (i !== 0) tryFraction(i / 10);
   const centre = bestFraction;
   for (const d of [-0.075, -0.05, -0.025, 0.025, 0.05, 0.075]) tryFraction(Math.round((centre + d) * 1000) / 1000);
-  return people.map((p, i) => (p === a ? bestA : p === b ? bestB : unsplit[i]));
+  results[a] = bestA;
+  results[b] = bestB;
+  return results;
 }
 
 // ─── The household's year ────────────────────────────────────────────────────
@@ -207,31 +233,30 @@ export interface TaxYear {
 
 /** Prepares a year's tax for these people. `taxIndex` starts from the figures of `year`. */
 export function prepareTaxYear(payers: readonly TaxPayer[], taxIndex: number, year?: number): TaxYear {
-  const amount = (line: IncomeLine, id: string) => (id === WHOLE_HOUSEHOLD ? line.household : line.byMember[id] ?? 0);
-  /** Each person with the year's income. RRSP and RRIF draws are eligible pension income from 65. */
-  const withIncome = (lines: readonly IncomeLine[]): MemberTaxInput[] => payers.map((p) => {
+  const members = payers.map((p) => prepareMember(p, taxIndex, year));
+  const spouses = splitters(payers);
+  /** Each person's income for the year. RRSP and RRIF draws are eligible pension income from 65. */
+  const incomesFrom = (lines: readonly IncomeLine[]): MemberIncome[] => payers.map((p) => {
     let incomeBeforeOas = 0;
     let eligiblePension = p.eligiblePension;
     for (const line of lines) {
-      const mine = amount(line, p.id);
+      const mine = p.id === WHOLE_HOUSEHOLD ? line.household : line.byMember[p.id] ?? 0;
       incomeBeforeOas += mine;
       if (line.kind === 'rrspWithdrawal' && p.age >= 65) eligiblePension += mine;
     }
-    return { ...p, incomeBeforeOas, eligiblePension };
+    return { incomeBeforeOas, eligiblePension };
   });
   const oasGross = payers.reduce((sum, p) => sum + p.oasGross, 0);
 
   return {
     estimate: (lines) => ({
       taxableIncome: Math.max(0, lines.reduce((sum, l) => sum + l.household, oasGross)),
-      tax: withIncome(lines).reduce((sum, p) => sum + calculateTaxOwed(
-        Math.max(0, p.incomeBeforeOas + p.oasGross), p.province, taxIndex,
-        { age: p.age, eligiblePensionIncome: p.eligiblePension, payrollCreditAmount: p.payrollCreditAmount, employmentAmount: p.employmentAmount },
-        year,
+      tax: incomesFrom(lines).reduce((sum, mine, i) => sum + members[i].taxOn(
+        Math.max(0, mine.incomeBeforeOas + payers[i].oasGross), mine.eligiblePension,
       ).totalTax, 0),
     }),
     settle: (lines) => {
-      const people = taxMembersWithPensionSplitting(withIncome(lines), taxIndex, year);
+      const people = taxHousehold(members, spouses, incomesFrom(lines));
       let oas = 0;
       let totalTax = 0;
       let federalTax = 0;
