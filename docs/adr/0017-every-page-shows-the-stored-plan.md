@@ -25,6 +25,6 @@ Backtesting and Guyton-Klinger were small calculations of their own, with no tax
 - The Dashboard, Projections, Earliest Retirement at the planned age and the report show the same savings and the same first short year.
 - Figures on the four pages change for anyone whose plan differs from the old constants.
 - The backtest keeps inflation at the scenario's rate, so the 1970s test returns but not prices.
-- Rates set on single accounts do not apply in the backtest or the heatmap, which give every account one mix.
+- Rates set on single accounts do not apply in the backtest or the heatmap, which give every account one mix. [ADR 0030](0030-one-way-through-many-markets.md) made that true of the backtest, from retirement on.
 - The heatmap takes longer than before, because each cell runs the full plan 200 times.
 - The plan report is prepared when someone asks for it. It used to run 1,000 trials per scenario on every page load, and other pages waited.

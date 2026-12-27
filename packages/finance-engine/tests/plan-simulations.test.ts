@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { runCashFlowProjection, type CashFlowInput } from '../src/projection/cash-flow.js';
 import { inTodaysDollars } from '../src/projection/todays-dollars.js';
 import { backtestPlan, guardrailsOnPlan, successWith } from '../src/simulation/plan-simulations.js';
+import { finish, marketRuns, marketTrials } from '../src/simulation/markets.js';
+import { runHistoricalBootstrapSimulation } from '../src/simulation/historical-bootstrap.js';
+import { runMonteCarloSimulation } from '../src/simulation/monte-carlo.js';
 import { withRetirementSpending } from '../src/projection/retirement-spending.js';
 import { compareRetirementAges, withRetirementAge } from '../src/optimization/retirement-age.js';
 
@@ -105,5 +108,59 @@ describe('compareRetirementAges', () => {
     expect(same.finalNetWorth).toBe(own.at(-1)!.totalNetWorth);
     expect(same.firstShortfallAge).toBeNull();
     expect(soon.firstShortfallAge).toBeGreaterThan(51);
+  });
+});
+
+describe('rates set on single accounts', () => {
+  const retired: CashFlowInput = { ...plan, currentAge: 65, retirementAge: 60, members: undefined, memberIncomeSources: undefined, liabilities: undefined, annualExpenses: 45_000 };
+  const ownRates = (rate: number) => ({ rrspReturnRate: rate, tfsaReturnRate: rate, nonRegReturnRate: rate });
+  const history = flat(0.04).map((r) => (r.year % 7 === 0 ? { ...r, returnRate: -0.1 } : r));
+
+  it('do not touch a past market, which is one mix for every account', () => {
+    const without = backtestPlan(retired, { historicalReturns: history });
+    expect(without.windows[0].finalBalance).toBeGreaterThan(0);
+    expect(backtestPlan({ ...retired, ...ownRates(0.02) }, { historicalReturns: history })).toEqual(without);
+    expect(backtestPlan({ ...retired, rrspReturnRate: 0.08 }, { historicalReturns: history })).toEqual(without);
+
+    const drawn = { historicalReturns: [0.08, -0.1, 0.12, 0.03], trials: 50, seed: 3 };
+    expect(runHistoricalBootstrapSimulation({ ...plan, ...ownRates(0.09), ...drawn }))
+      .toEqual(runHistoricalBootstrapSimulation({ ...plan, ...drawn }));
+
+    const cell = { equityFraction: 0.6, spendingShare: 1.3, trials: 100 };
+    expect(successWith({ ...plan, ...ownRates(0.09) }, cell)).toBe(successWith(plan, cell));
+  });
+
+  it('count until retirement in a backtest, so it starts from what the plan has saved by then', () => {
+    const own = { ...plan, ...ownRates(0.07) };
+    // Every account returns 7% before and after, so the plan and the backtest are the same.
+    const result = backtestPlan(own, { historicalReturns: flat(0.07) });
+    const real = inTodaysDollars(runCashFlowProjection(own), own.inflationRate).filter((y) => y.age >= 60);
+    result.windows[0].balanceByYear.forEach((y, i) => expect(Math.abs(y.balance - savings(real[i]))).toBeLessThan(1));
+  });
+
+  it('move with made-up markets, which are the plan\'s own returns going up and down', () => {
+    const own = { ...plan, ...ownRates(0.07), trials: 60, seed: 5 };
+    const median = (input: typeof own) => runMonteCarloSimulation(input).distributionByYear.at(-1)!.median;
+    expect(median(own)).toBeGreaterThan(median({ ...own, ...ownRates(0.03) }));
+  });
+});
+
+describe('marketRuns', () => {
+  const returns = marketTrials({ ...plan, trials: 25, seed: 5 });
+
+  it('counts the markets the plan lasts in, and leaves out the ones skipped', () => {
+    const seen: number[] = [];
+    let lasted = 0;
+    const count = finish(marketRuns(plan, { returns }, ({ index, years, shortfallIndex }) => {
+      seen.push(index);
+      expect(years).toHaveLength(41);
+      if (shortfallIndex === -1) lasted++;
+    }, (index) => index % 2 === 1));
+    expect(seen).toEqual(returns.map((_, i) => i).filter((i) => i % 2 === 0));
+    expect(count).toBe(lasted);
+  });
+
+  it('pauses every ten runs', () => {
+    expect([...marketRuns(plan, { returns })]).toHaveLength(2);
   });
 });

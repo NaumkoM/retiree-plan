@@ -3,10 +3,10 @@
  * page: past markets, spending that adapts to markets, and other spending and stock levels.
  */
 import type { ProjectionYear } from '@retiree-plan/shared';
-import { firstShortfallYearIndex, prepareProjection, resolveReturnRate, runCashFlowProjection, type CashFlowInput } from '../projection/cash-flow.js';
+import { resolveReturnRate, runCashFlowProjection, type CashFlowInput } from '../projection/cash-flow.js';
 import { retiredFrom, withRetirementSpending } from '../projection/retirement-spending.js';
 import { inTodaysDollars } from '../projection/todays-dollars.js';
-import { mulberry32, normalRandom, runMonteCarloSimulation } from './monte-carlo.js';
+import { finish, marketRuns, marketTrials, normalRandom, randomFrom } from './markets.js';
 
 /** Every account together, before debts. */
 const savingsOf = (y: ProjectionYear) => y.rrspBalance + y.tfsaBalance + y.nonRegBalance + (y.cashBalance ?? 0);
@@ -44,7 +44,8 @@ export interface PlanBacktest {
 
 /**
  * Retires the plan into each past market in turn. Returns before retirement are the plan's own;
- * from retirement on they are the record's, starting at each year that leaves enough of it.
+ * from retirement on they are the record's, starting at each year that leaves enough of it, and
+ * every account but cash earns them: a rate set on an account counts only until then.
  */
 export function backtestPlan(
   plan: CashFlowInput,
@@ -71,27 +72,26 @@ export function backtestPlan(
   const dataConstrained = retiredYears > lastYear - firstYear + 1;
   const lastStart = dataConstrained ? firstYear : lastYear - retiredYears + 1;
 
-  const runPlan = prepareProjection(plan);
-  const windows = Array.from({ length: lastStart - firstYear + 1 }, (_, i): BacktestWindow => {
-    const startYear = firstYear + i;
-    const projection = runPlan(Array.from({ length: plan.endAge - plan.currentAge + 1 }, (_, y) => {
+  const returns = Array.from({ length: lastStart - firstYear + 1 }, (_, i) =>
+    Array.from({ length: plan.endAge - plan.currentAge + 1 }, (_, y) => {
       const age = plan.currentAge + y;
       return age < from
         ? resolveReturnRate(age, plan.nominalReturnRate, plan.glidePathSteps)
-        : blended.get(startYear + age - from) ?? average;
+        : blended.get(firstYear + i + age - from) ?? average;
     }));
-    const short = firstShortfallYearIndex(projection);
+  const windows: BacktestWindow[] = [];
+  const lasted = finish(marketRuns(plan, { returns, oneMixFrom: from }, ({ index, years, shortfallIndex }) => {
     const balanceByYear = inTodaysDollars(
-      projection.map((y) => ({ year: y.year, age: y.age, balance: savingsOf(y) })), plan.inflationRate,
+      years.map((y) => ({ year: y.year, age: y.age, balance: savingsOf(y) })), plan.inflationRate,
     ).filter((y) => y.age >= from);
-    return {
-      startYear,
-      success: short === -1,
-      firstShortfallAge: short === -1 ? null : projection[short].age,
+    windows.push({
+      startYear: firstYear + index,
+      success: shortfallIndex === -1,
+      firstShortfallAge: shortfallIndex === -1 ? null : years[shortfallIndex].age,
       finalBalance: balanceByYear.at(-1)?.balance ?? 0,
       balanceByYear,
-    };
-  });
+    });
+  }));
 
   // Running short sooner is worse; between two that last, the smaller end balance is.
   const ranked = [...windows].sort(
@@ -100,7 +100,7 @@ export function backtestPlan(
       : (a.firstShortfallAge ?? Infinity) - (b.firstShortfallAge ?? Infinity),
   );
   return {
-    successRate: Math.round((windows.filter((w) => w.success).length / windows.length) * 1000) / 10,
+    successRate: Math.round((lasted / windows.length) * 1000) / 10,
     numWindows: windows.length,
     windows,
     worstCase: ranked[0],
@@ -150,7 +150,7 @@ export interface PlanGuardrails {
  */
 export function guardrailsOnPlan(plan: CashFlowInput, options: { stdDevReturn?: number; seed?: number } = {}): PlanGuardrails {
   const stdDev = options.stdDevReturn ?? 0.12;
-  const rand = mulberry32(options.seed ?? 42);
+  const rand = randomFrom(options.seed ?? 42);
   const projection = runCashFlowProjection(plan);
   const start = Math.max(0, projection.findIndex((y) => y.age >= retiredFrom(plan)));
   const before = projection[start - 1];
@@ -218,8 +218,8 @@ export const MARKET_ASSUMPTIONS = {
 
 /**
  * How often the plan is paid for, in percent, with other retirement spending and one share of
- * stocks. Every account, cash aside, holds that mix from today on, so rates set on accounts are
- * left out.
+ * stocks. Every account but cash holds that mix from today on, so rates set on accounts are left
+ * out.
  */
 export function successWith(
   plan: CashFlowInput,
@@ -228,12 +228,12 @@ export function successWith(
   const { stocks, bonds } = MARKET_ASSUMPTIONS;
   const mix = (field: 'returnRate' | 'stdDev') =>
     options.equityFraction * stocks[field] + (1 - options.equityFraction) * bonds[field];
-  const { rrspReturnRate: _r, tfsaReturnRate: _t, nonRegReturnRate: _n, glidePathSteps: _g, ...rest } = plan;
-  const { successRate } = runMonteCarloSimulation({
-    ...withRetirementSpending({ ...rest, nominalReturnRate: mix('returnRate') }, options.spendingShare),
-    stdDevReturn: mix('stdDev'),
-    trials: options.trials ?? 200,
-    seed: options.seed ?? 42,
+  const input = withRetirementSpending(
+    { ...plan, nominalReturnRate: mix('returnRate'), glidePathSteps: undefined }, options.spendingShare,
+  );
+  const returns = marketTrials({
+    ...input, stdDevReturn: mix('stdDev'), trials: options.trials ?? 200, seed: options.seed ?? 42,
   });
-  return Math.round(successRate * 1000) / 10;
+  const lasted = finish(marketRuns(input, { returns, oneMixFrom: plan.currentAge }));
+  return Math.round((lasted / returns.length) * 1000) / 10;
 }

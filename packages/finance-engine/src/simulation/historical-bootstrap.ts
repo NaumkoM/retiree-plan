@@ -1,5 +1,5 @@
-import { firstShortfallYearIndex, prepareProjection, type CashFlowInput } from '../projection/cash-flow.js';
-import { mulberry32 } from './monte-carlo.js';
+import type { CashFlowInput } from '../projection/cash-flow.js';
+import { drawnFromHistory, finish, marketRuns } from './markets.js';
 
 export interface HistoricalBootstrapInput extends CashFlowInput {
   /** Historical annual return series for each asset class (blended before passing, or pass raw) */
@@ -48,16 +48,14 @@ function percentile(sorted: number[], p: number): number {
 /**
  * Run a historical bootstrap simulation.
  *
- * For each trial we draw `numYears` returns WITH REPLACEMENT from the
- * supplied historical return series — a technique known as "block bootstrap"
- * that preserves empirical fat tails and avoids parametric assumptions.
+ * Each trial draws every year's return, with replacement, from the supplied
+ * historical series. That keeps the record's extreme years without assuming a
+ * distribution. The series is one mix, so every account but cash earns it.
  */
 export function runHistoricalBootstrapSimulation(
   input: HistoricalBootstrapInput,
 ): HistoricalBootstrapResult {
   const trials = input.trials ?? 500;
-  const rand = input.seed != null ? mulberry32(input.seed) : Math.random.bind(Math);
-  const hist = input.historicalReturns;
   const numYears = input.endAge - input.currentAge + 1;
 
   const initialNetWorth = input.rrspBalance + input.tfsaBalance + input.nonRegBalance + (input.cashBalance ?? 0);
@@ -65,26 +63,11 @@ export function runHistoricalBootstrapSimulation(
   // Collect per-trial net-worth paths
   const trialPaths: number[][] = [];
   const shortfallIndexes: number[] = [];
-  let successCount = 0;
-  const runPlan = prepareProjection(input);
-
-  for (let t = 0; t < trials; t++) {
-    // Sample numYears returns with replacement from historical data
-    const yearlyReturnRates = Array.from({ length: numYears }, () => {
-      const idx = Math.floor(rand() * hist.length);
-      return hist[idx];
-    });
-
-    const projection = runPlan(yearlyReturnRates);
-
-    const path = projection.map((yr) => yr.totalNetWorth);
-    trialPaths.push(path);
-
-    // Success = savings cover spending and tax in every retirement year
-    const shortfallIdx = firstShortfallYearIndex(projection);
-    shortfallIndexes.push(shortfallIdx);
-    if (shortfallIdx === -1) successCount++;
-  }
+  const markets = drawnFromHistory(input, input.historicalReturns, { trials, seed: input.seed });
+  const successCount = finish(marketRuns(input, markets, ({ years, shortfallIndex }) => {
+    trialPaths.push(years.map((yr) => yr.totalNetWorth));
+    shortfallIndexes.push(shortfallIndex);
+  }));
 
   // --- Percentiles by year ---
   const percentilesByYear = [];

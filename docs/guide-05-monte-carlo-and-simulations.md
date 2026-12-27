@@ -21,7 +21,9 @@ Monte Carlo runs the cash-flow projection hundreds or thousands of times. Each t
 
 ### How return sequences are generated
 
-The Monte Carlo tab draws each year's return from a normal distribution with the scenario's expected return and volatility. The Historical Scenarios tab instead samples blocks of consecutive real years, which keeps a crash and its recovery together.
+The Monte Carlo tab draws each year's return from a normal distribution with the scenario's expected return and volatility. The Historical Scenarios tab instead draws single past years at random, any of them more than once.
+
+Where returns come from, which accounts follow them and how a plan is run through them are all in `simulation/markets.ts` (ADR 0030).
 
 ### Success rate definition
 
@@ -53,7 +55,7 @@ The visual intuition: the cone widens over time because uncertainty compounds. N
 
 ### What it does
 
-The backtest runs the household's own plan once for every start year in the stored returns (1970 to 2024). Returns are the plan's own until the retirement age, then the real ones from the start year on, for a mix of 60% stocks and 40% bonds. Years past the end of the record use average returns, and the answer's `dataConstrained` says when that happened. Inflation stays at the scenario's rate.
+The backtest runs the household's own plan once for every start year in the stored returns (1970 to 2024). Returns are the plan's own until the retirement age, then the real ones from the start year on, for a mix of 60% stocks and 40% bonds that every account but cash holds. A rate set on a single account counts only until retirement. Years past the end of the record use average returns, and the answer's `dataConstrained` says when that happened. Inflation stays at the scenario's rate.
 
 ### Why it's different from Monte Carlo
 
@@ -130,8 +132,8 @@ Monte Carlo answers in future dollars with its `inflationRate`. The others answe
 ## AI-Assisted Coding Quick Reference
 
 **When changing the return distribution model:**
-- The block bootstrap sampler is in `packages/finance-engine/src/simulation/monte-carlo.ts`
-- To switch to a parametric normal distribution, replace the bootstrap sampler with `Box-Muller` normal samples using the historical mean and standard deviation
+- Both samplers, normal and drawn from history, are in `packages/finance-engine/src/simulation/markets.ts`
+- A new question about markets makes its own `Markets` and hands them to `marketRuns`. Set `oneMixFrom` when the returns are one mix's, not the plan's own
 
 **When adding a new withdrawal strategy:**
 1. Create a new file in `packages/finance-engine/src/simulation/`

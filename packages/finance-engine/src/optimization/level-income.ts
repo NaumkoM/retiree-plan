@@ -6,9 +6,9 @@
  * (ADR 0020). Debt payments come out of it.
  */
 import type { ProjectionYear } from '@retiree-plan/shared';
-import { firstShortfallYearIndex, prepareProjection, runCashFlowProjection, type CashFlowInput } from '../projection/cash-flow.js';
+import { runCashFlowProjection, type CashFlowInput } from '../projection/cash-flow.js';
 import { retiredFrom, withLevelIncome, withLivingCosts } from '../projection/retirement-spending.js';
-import { marketTrials } from '../simulation/monte-carlo.js';
+import { finish, marketRuns, marketTrials } from '../simulation/markets.js';
 import { outcomeOf, planYears, realFactor, type PlanYear } from './plan-outcome.js';
 
 /** Amounts are found to the nearest step, rounded down, in today's dollars. */
@@ -19,8 +19,6 @@ const DEFAULT_CHANCE = 0.95;
 const DEFAULT_TRIALS = 3000;
 /** Asking again about an unchanged plan gives the same answer. */
 const DEFAULT_SEED = 42;
-/** Trials between pauses, a small fraction of a second's work. */
-const BATCH = 10;
 
 export interface LevelIncomeOptions {
   /** Share of the market trials the income has to last in. Default 0.95. */
@@ -140,14 +138,10 @@ function* highestAmount(livingOn: (perYear: number) => CashFlowInput, markets: n
   const lasted = markets.map(() => -1);
   const failed = markets.map(() => Infinity);
   const works = function* (perYear: number): Generator<void, boolean> {
-    const runPlan = prepareProjection(livingOn(perYear));
-    let ran = 0;
-    for (let t = 0; t < markets.length; t++) {
-      if (failed[t] <= perYear || lasted[t] >= perYear) continue;
-      if (firstShortfallYearIndex(runPlan(markets[t])) === -1) lasted[t] = perYear;
-      else failed[t] = perYear;
-      if (++ran % BATCH === 0) yield;
-    }
+    yield* marketRuns(livingOn(perYear), { returns: markets }, ({ index, shortfallIndex }) => {
+      if (shortfallIndex === -1) lasted[index] = perYear;
+      else failed[index] = perYear;
+    }, (index) => failed[index] <= perYear || lasted[index] >= perYear);
     return failed.filter((amount) => amount <= perYear).length <= allowed;
   };
 
@@ -168,24 +162,14 @@ function* highestAmount(livingOn: (perYear: number) => CashFlowInput, markets: n
 
 /** Runs a plan through every market: how many it lasts in, and what its spending rules do. */
 function* everyMarket(input: CashFlowInput, markets: number[][], fromAge: number): Generator<void, { lasted: number; outcome: SpendingRulesOutcome }> {
-  const runPlan = prepareProjection(input);
   const tally = new RulesTally(input, fromAge, markets.length);
-  let lasted = 0;
-  for (let t = 0; t < markets.length; t++) {
-    const years = runPlan(markets[t]);
-    if (firstShortfallYearIndex(years) === -1) lasted++;
-    tally.add(years);
-    if ((t + 1) % BATCH === 0) yield;
-  }
+  const lasted = yield* marketRuns(input, { returns: markets }, ({ years }) => tally.add(years));
   return { lasted, outcome: tally.result() };
 }
 
 /** Finds the highest level retirement income that lasts in `chance` of the market trials. */
 export function findLevelIncome(plan: CashFlowInput, options: LevelIncomeOptions = {}): LevelIncomeResult {
-  const search = levelIncomeSearch(plan, options);
-  let step = search.next();
-  while (!step.done) step = search.next();
-  return step.value;
+  return finish(levelIncomeSearch(plan, options));
 }
 
 /** The same search, pausing between batches so that a server can answer someone else meanwhile. */

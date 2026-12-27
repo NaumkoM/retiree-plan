@@ -287,10 +287,10 @@ function BacktestingTab() {
           inputs={[
             'Your saved plan: people, incomes, pensions, accounts, debts and expenses',
             'The scenario you pick: retirement ages and inflation',
-            'A mix of 60% stocks and 40% bonds',
+            'A mix of 60% stocks and 40% bonds for every account but cash, once you retire',
           ]}
           interpretation="Success rate = % of historical windows where every year of the plan was paid for. The worst start year reveals sequence-of-returns risk. Best-case shows upside. Unlike Monte Carlo, these are real market returns - not simulated."
-          relevance="Complements Monte Carlo by grounding results in actual history. Inflation stays at the scenario's rate in every window, so the high inflation of the 1970s is not part of the test."
+          relevance="Complements Monte Carlo by grounding results in actual history. A rate set on a single account counts only until you retire. Inflation stays at the scenario's rate in every window, so the high inflation of the 1970s is not part of the test."
         />
       </Grid>
       <Grid size={{ xs: 12, md: 4 }}>
@@ -794,7 +794,7 @@ function HistoricalScenariosTab() {
             'Number of bootstrap trials',
           ]}
           interpretation="Overlay multiple runs to compare asset class assumptions side by side. Wide fan = high uncertainty. Green/yellow/red gauge = overall success rate. Outcome breakdown shows how trials ended across the full distribution."
-          relevance="Bootstrap resampling from real history preserves fat tails and regime shifts (1970s stagflation, dot-com bust) that parametric models consistently underestimate."
+          relevance="Bootstrap resampling from real history preserves fat tails and regime shifts (1970s stagflation, dot-com bust) that parametric models consistently underestimate. Every account but cash is given the same mix, so rates set on single accounts are left out."
         />
       </Grid>
 

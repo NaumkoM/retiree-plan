@@ -6,6 +6,7 @@ export * from './projection/cash-flow.js';
 export * from './projection/investment-loan.js';
 export * from './projection/retirement-spending.js';
 export * from './projection/household-tax.js';
+export * from './simulation/markets.js';
 export * from './simulation/monte-carlo.js';
 export * from './simulation/plan-simulations.js';
 export * from './simulation/historical-bootstrap.js';
