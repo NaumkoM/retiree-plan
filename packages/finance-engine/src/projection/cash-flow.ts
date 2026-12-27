@@ -858,8 +858,11 @@ export function unborrowedNonReg(
   return { balance, cost: input.nonRegInitialAcb != null ? Math.max(0, input.nonRegInitialAcb - boughtCost) : balance };
 }
 
-/** Runs a prepared projection, optionally with another return for each year. */
-export type PreparedProjection = (yearlyReturnRates?: number[]) => ProjectionYear[];
+/**
+ * Runs a prepared projection, optionally with another return for each year. From age `oneMixFrom`
+ * on every account but cash earns that return, whatever rate it has of its own.
+ */
+export type PreparedProjection = (yearlyReturnRates?: number[], oneMixFrom?: number) => ProjectionYear[];
 
 /**
  * Run a deterministic year-by-year cash-flow projection.
@@ -1256,7 +1259,7 @@ export function prepareProjection(input: CashFlowInput): PreparedProjection {
     (_, yearIndex) => planYear(input.currentAge + yearIndex),
   );
 
-  return (yearlyReturnRates = input.yearlyReturnRates) => {
+  return (yearlyReturnRates = input.yearlyReturnRates, oneMixFrom = Infinity) => {
     const years: ProjectionYear[] = [];
     let rrsp   = input.rrspBalance;
     let tfsa   = input.tfsaBalance;
@@ -1292,7 +1295,7 @@ export function prepareProjection(input: CashFlowInput): PreparedProjection {
       // rate move by it too, so a simulated bad year reaches every investment.
       const returnSurprise = returnRate - planReturnRate;
       const accountReturn = (ownRate: number | undefined) =>
-        Math.max(-1, ownRate != null ? ownRate + returnSurprise : returnRate);
+        Math.max(-1, ownRate != null && age < oneMixFrom ? ownRate + returnSurprise : returnRate);
 
       // ── Spending gives way when savings are low ───────────────────────────────
       const badMarketCut = marketCutFor(openingSavings, isWorking);

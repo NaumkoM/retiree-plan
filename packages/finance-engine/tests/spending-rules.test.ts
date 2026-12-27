@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { firstShortfallYearIndex, prepareProjection, runCashFlowProjection, type CashFlowInput, type SpendingRules } from '../src/projection/cash-flow.js';
-import { marketTrials } from '../src/simulation/monte-carlo.js';
+import { marketTrials } from '../src/simulation/markets.js';
 import { findLevelIncome } from '../src/optimization/level-income.js';
 import { buildHouseholdProjection } from '../src/projection/household-input.js';
 
