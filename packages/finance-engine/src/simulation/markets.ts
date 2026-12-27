@@ -7,9 +7,6 @@ import type { ProjectionYear } from '@retiree-plan/shared';
 import { DEFAULT_MONTE_CARLO_TRIALS } from '@retiree-plan/shared';
 import { firstShortfallYearIndex, prepareProjection, resolveReturnRate, type CashFlowInput } from '../projection/cash-flow.js';
 
-/** Runs between pauses, a small fraction of a second's work. */
-const BATCH = 10;
-
 export interface Markets {
   /** For each market, the return of every year of the plan. */
   returns: number[][];
@@ -31,17 +28,15 @@ export interface MarketRun {
 
 /**
  * Runs a plan through each market and gives back how many it lasts in: savings cover spending and
- * tax in every retirement year. Pauses between batches, for a server that has others to answer;
- * `finish` runs it in one go. `skip` leaves a market out.
+ * tax in every retirement year. `skip` leaves a market out.
  */
-export function* marketRuns(
+export function marketRuns(
   plan: CashFlowInput,
   markets: Markets,
   each: (run: MarketRun) => void = () => {},
   skip: (index: number) => boolean = () => false,
-): Generator<void, number> {
+): number {
   const runPlan = prepareProjection(plan);
-  let ran = 0;
   let lasted = 0;
   for (let index = 0; index < markets.returns.length; index++) {
     if (skip(index)) continue;
@@ -49,16 +44,8 @@ export function* marketRuns(
     const shortfallIndex = firstShortfallYearIndex(years);
     if (shortfallIndex === -1) lasted++;
     each({ index, years, shortfallIndex });
-    if (++ran % BATCH === 0) yield;
   }
   return lasted;
-}
-
-/** Runs something that pauses to its end, without pausing. */
-export function finish<T>(steps: Generator<void, T>): T {
-  let step = steps.next();
-  while (!step.done) step = steps.next();
-  return step.value;
 }
 
 // ─── Where returns come from ─────────────────────────────────────────────────

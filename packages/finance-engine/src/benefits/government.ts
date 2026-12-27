@@ -122,7 +122,12 @@ export function calculateCppSurvivorPension(input: CppSurvivorInput): number {
  * Includes clawback (recovery tax) calculation.
  */
 export function calculateOasBenefit(input: OasBenefitInput): number {
-  const { startAge, yearsOfResidency = 40, netIncome = 0, age, indexFactor = 1, year } = input;
+  return prepareOasBenefit(input)(input.netIncome ?? 0);
+}
+
+/** `calculateOasBenefit` for one person in one year, whose net income is still open. */
+export function prepareOasBenefit(input: Omit<OasBenefitInput, 'netIncome'>): (netIncome: number) => number {
+  const { startAge, yearsOfResidency = 40, age, indexFactor = 1, year } = input;
   const { oas } = governmentFigures(year);
 
   // Residency proration
@@ -131,7 +136,7 @@ export function calculateOasBenefit(input: OasBenefitInput): number {
     Math.max(0, yearsOfResidency) / OAS_RULES.yearsForFullOAS,
   );
 
-  if (yearsOfResidency < OAS_RULES.minimumYearsForOAS) return 0;
+  if (yearsOfResidency < OAS_RULES.minimumYearsForOAS) return () => 0;
 
   // Deferral adjustment
   const monthsDeferred = Math.max(0, (Math.min(startAge, OAS_RULES.latestStartAge) - 65) * 12);
@@ -142,9 +147,10 @@ export function calculateOasBenefit(input: OasBenefitInput): number {
   const annualBenefit =
     oas.maxMonthlyBenefit * 12 * residencyFraction * deferralFactor * ageFactor * indexFactor;
 
-  // Clawback
-  const clawbackAmount =
-    Math.max(0, netIncome - oas.clawbackThreshold * indexFactor) * OAS_RULES.clawbackRate;
+  const clawbackThreshold = oas.clawbackThreshold * indexFactor;
 
-  return Math.round(Math.max(0, annualBenefit - clawbackAmount) * 100) / 100;
+  return (netIncome) => {
+    const clawbackAmount = Math.max(0, netIncome - clawbackThreshold) * OAS_RULES.clawbackRate;
+    return Math.round(Math.max(0, annualBenefit - clawbackAmount) * 100) / 100;
+  };
 }

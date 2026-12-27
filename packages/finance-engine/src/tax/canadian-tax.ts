@@ -1,5 +1,5 @@
-import { governmentFigures, type Province, type TaxBracket } from '@retiree-plan/shared';
-import { provincialFigures, type SeniorCreditTable } from './provincial-figures.js';
+import { governmentFigures, type GovernmentFigures, type Province, type TaxBracket } from '@retiree-plan/shared';
+import { provincialFigures, type ProvincialFigures, type SeniorCreditTable } from './provincial-figures.js';
 
 export type { TaxBracket };
 
@@ -33,7 +33,10 @@ const FEDERAL_PENSION_AMOUNT = 2_000;
 
 /** Federal age and pension income amounts for a year, today's by default. */
 export function federalSeniorCredits(year?: number): SeniorCreditTable {
-  const { federalAgeAmount, federalAgeThreshold } = governmentFigures(year);
+  return federalSeniorCreditsIn(governmentFigures(year));
+}
+
+function federalSeniorCreditsIn({ federalAgeAmount, federalAgeThreshold }: GovernmentFigures): SeniorCreditTable {
   return { ageAmount: federalAgeAmount, ageThreshold: federalAgeThreshold, pensionAmount: FEDERAL_PENSION_AMOUNT };
 }
 
@@ -88,11 +91,13 @@ export function calculateBracketTax(income: number, brackets: readonly TaxBracke
  * then falling evenly to the top-bracket amount.
  */
 export function federalBasicPersonalAmount(netIncome: number, year?: number): number {
-  const {
-    federalTaxBrackets: brackets,
-    federalBasicPersonalAmount: full,
-    federalBasicPersonalAmountTop: top,
-  } = governmentFigures(year);
+  return basicPersonalAmountIn(governmentFigures(year), netIncome);
+}
+
+function basicPersonalAmountIn(
+  { federalTaxBrackets: brackets, federalBasicPersonalAmount: full, federalBasicPersonalAmountTop: top }: GovernmentFigures,
+  netIncome: number,
+): number {
   const { min, max } = brackets[brackets.length - 2];
   const intoRange = Math.min(1, Math.max(0, (netIncome - min) / (max - min)));
   return full - intoRange * (full - top);
@@ -109,11 +114,22 @@ export function calculateFederalTax(
   credits?: TaxCreditInput,
   year?: number,
 ): number {
-  const { federalTaxBrackets } = governmentFigures(year);
+  const figures = governmentFigures(year);
+  return federalTaxWith(figures, federalSeniorCreditsIn(figures), taxableIncome, basicPersonalAmount, credits);
+}
+
+function federalTaxWith(
+  figures: GovernmentFigures,
+  seniorCredits: SeniorCreditTable,
+  taxableIncome: number,
+  basicPersonalAmount: number | undefined,
+  credits: TaxCreditInput | undefined,
+): number {
+  const { federalTaxBrackets } = figures;
   const grossTax = calculateBracketTax(taxableIncome, federalTaxBrackets);
   const creditAmount =
-    (basicPersonalAmount ?? federalBasicPersonalAmount(taxableIncome, year)) +
-    seniorCreditAmount(federalSeniorCredits(year), taxableIncome, credits) +
+    (basicPersonalAmount ?? basicPersonalAmountIn(figures, taxableIncome)) +
+    seniorCreditAmount(seniorCredits, taxableIncome, credits) +
     (credits?.payrollCreditAmount ?? 0) +
     (credits?.employmentAmount ?? 0);
   return Math.max(0, grossTax - creditAmount * federalTaxBrackets[0].rate);
@@ -124,7 +140,13 @@ export const QUEBEC_ABATEMENT_RATE = 0.165;
 
 /** Ontario surtax on Ontario tax after credits, with the steps of a year (today's by default). */
 export function ontarioSurtax(ontarioTax: number, year?: number): number {
-  return provincialFigures(year).ontarioSurtax.reduce((sum, t) => sum + Math.max(0, ontarioTax - t.above) * t.rate, 0);
+  return surtaxIn(provincialFigures(year), ontarioTax);
+}
+
+function surtaxIn({ ontarioSurtax: steps }: ProvincialFigures, ontarioTax: number): number {
+  let surtax = 0;
+  for (const step of steps) surtax += Math.max(0, ontarioTax - step.above) * step.rate;
+  return surtax;
 }
 
 /**
@@ -161,7 +183,16 @@ export function calculateProvincialTax(
   credits?: TaxCreditInput,
   year?: number,
 ): number {
-  const { brackets: provincialBrackets, basicPersonalAmounts, seniorCredits } = provincialFigures(year);
+  return provincialTaxWith(provincialFigures(year), taxableIncome, province, credits);
+}
+
+function provincialTaxWith(
+  figures: ProvincialFigures,
+  taxableIncome: number,
+  province: Province,
+  credits: TaxCreditInput | undefined,
+): number {
+  const { brackets: provincialBrackets, basicPersonalAmounts, seniorCredits } = figures;
   const brackets = provincialBrackets[province];
   const basicPersonal = basicPersonalAmounts[province];
   const grossTax = calculateBracketTax(taxableIncome, brackets);
@@ -171,7 +202,7 @@ export function calculateProvincialTax(
     seniorCreditAmount(seniorCredits[province], taxableIncome, credits) +
     (credits?.payrollCreditAmount ?? 0);
   const tax = Math.max(0, grossTax - creditAmount * lowestRate);
-  return province === 'ON' ? tax + ontarioSurtax(tax, year) : tax;
+  return province === 'ON' ? tax + surtaxIn(figures, tax) : tax;
 }
 
 /** `credits` in the dollars of the published tables. */
@@ -186,21 +217,62 @@ function inTableDollars(credits: TaxCreditInput | undefined, f: number): TaxCred
 
 const validIndexFactor = (indexFactor: number) => (Number.isFinite(indexFactor) && indexFactor > 0 ? indexFactor : 1);
 
+/** A year's published figures, looked up once for however many amounts are taxed with them. */
+interface TaxTables {
+  federal: GovernmentFigures;
+  federalSenior: SeniorCreditTable;
+  provincial: ProvincialFigures;
+}
+
+function taxTables(year?: number): TaxTables {
+  const federal = governmentFigures(year);
+  return { federal, federalSenior: federalSeniorCreditsIn(federal), provincial: provincialFigures(year) };
+}
+
 /** Federal tax on table dollars, after Quebec's abatement. */
-const federalTaxIn = (province: Province, income: number, credits: TaxCreditInput | undefined, year?: number) =>
-  calculateFederalTax(income, undefined, credits, year) * (province === 'QC' ? 1 - QUEBEC_ABATEMENT_RATE : 1);
+const federalTaxIn = (tables: TaxTables, province: Province, income: number, credits: TaxCreditInput | undefined) =>
+  federalTaxWith(tables.federal, tables.federalSenior, income, undefined, credits) * (province === 'QC' ? 1 - QUEBEC_ABATEMENT_RATE : 1);
 
 function unroundedTax(
-  taxableIncome: number, province: Province, f: number, tableCredits: TaxCreditInput | undefined, year?: number,
+  tables: TaxTables, taxableIncome: number, province: Province, f: number, tableCredits: TaxCreditInput | undefined,
 ) {
   const income = taxableIncome / f;
-  const federalTax = federalTaxIn(province, income, tableCredits, year) * f;
-  const provincialIncomeTax = calculateProvincialTax(income, province, tableCredits, year) * f;
+  const federalTax = federalTaxIn(tables, province, income, tableCredits) * f;
+  const provincialIncomeTax = provincialTaxWith(tables.provincial, income, province, tableCredits) * f;
   const provincialTax = provincialIncomeTax + (province === 'ON' ? ontarioHealthPremium(taxableIncome) : 0);
   return { federalTax, provincialIncomeTax, provincialTax, totalTax: federalTax + provincialTax };
 }
 
 const toCents = (n: number) => Math.round(n * 100) / 100;
+
+type TaxOwed = Pick<TaxResult, 'federalTax' | 'provincialTax' | 'totalTax'>;
+const NO_TAX: Readonly<TaxOwed> = { federalTax: 0, provincialTax: 0, totalTax: 0 };
+
+/**
+ * `calculateTaxOwed` for one person in one year, whose income and eligible pension income are still
+ * open. A simulation taxes the same person thousands of times, so everything else is worked out once.
+ */
+export function prepareTaxOwed(
+  province: Province,
+  indexFactor: number = 1,
+  credits?: TaxCreditInput,
+  year?: number,
+): (taxableIncome: number, eligiblePensionIncome?: number) => Readonly<TaxOwed> {
+  const f = validIndexFactor(indexFactor);
+  const tables = taxTables(year);
+  const fixed = inTableDollars(credits, f);
+  return (taxableIncome, eligiblePensionIncome) => {
+    if (taxableIncome <= 0) return NO_TAX;
+    const tableCredits = eligiblePensionIncome == null ? fixed : {
+      age: fixed?.age,
+      eligiblePensionIncome: eligiblePensionIncome / f,
+      payrollCreditAmount: fixed?.payrollCreditAmount,
+      employmentAmount: fixed?.employmentAmount,
+    };
+    const tax = unroundedTax(tables, taxableIncome, province, f, tableCredits);
+    return { federalTax: toCents(tax.federalTax), provincialTax: toCents(tax.provincialTax), totalTax: toCents(tax.totalTax) };
+  };
+}
 
 /**
  * The tax amounts of `calculateTotalTax`, without its rates. The marginal rate costs a second tax
@@ -212,10 +284,8 @@ export function calculateTaxOwed(
   indexFactor: number = 1,
   credits?: TaxCreditInput,
   year?: number,
-): Pick<TaxResult, 'federalTax' | 'provincialTax' | 'totalTax'> {
-  const f = validIndexFactor(indexFactor);
-  const tax = unroundedTax(taxableIncome, province, f, inTableDollars(credits, f), year);
-  return { federalTax: toCents(tax.federalTax), provincialTax: toCents(tax.provincialTax), totalTax: toCents(tax.totalTax) };
+): TaxOwed {
+  return { ...prepareTaxOwed(province, indexFactor, credits, year)(taxableIncome) };
 }
 
 /**
@@ -249,14 +319,15 @@ export function calculateTotalTax(
 ): TaxResult {
   const f = validIndexFactor(indexFactor);
   const tableCredits = inTableDollars(credits, f);
+  const tables = taxTables(year);
   const { federalTax, provincialIncomeTax, provincialTax, totalTax } =
-    unroundedTax(taxableIncome, province, f, tableCredits, year);
+    unroundedTax(tables, taxableIncome, province, f, tableCredits);
   const effectiveRate = taxableIncome > 0 ? totalTax / taxableIncome : 0;
 
   // Find marginal rate (combined), in table dollars so it is the same rate.
   const oneMore = taxableIncome / f + 1;
   const marginalRate =
-    federalTaxIn(province, oneMore, tableCredits, year) + calculateProvincialTax(oneMore, province, tableCredits, year)
+    federalTaxIn(tables, province, oneMore, tableCredits) + provincialTaxWith(tables.provincial, oneMore, province, tableCredits)
     - (federalTax + provincialIncomeTax) / f;
 
   return {

@@ -1,45 +1,44 @@
-import { EventEmitter } from 'node:events';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { findLevelIncome, type CashFlowInput } from '@retiree-plan/finance-engine';
+import { LongWork } from './long-work';
 import { RecentAnswers } from './recent-answers';
-import { WaitingRoom } from './waiting-room';
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-describe('WaitingRoom', () => {
-  const arrive = (room: WaitingRoom, path: string) => {
-    const response = new EventEmitter();
-    const next = vi.fn();
-    room.track({ path } as any, response as any, next);
-    expect(next).toHaveBeenCalledOnce();
-    return () => response.emit('close');
-  };
+describe('LongWork', () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'long-work-')), 'worker.cjs');
+  writeFileSync(file, `
+    const { parentPort, workerData } = require('node:worker_threads');
+    const from = Date.now();
+    if (workerData === 'fail') throw new Error('no');
+    if (workerData !== 'silent') setTimeout(() => parentPort.postMessage([from, Date.now()]), workerData);
+  `);
 
-  it('holds long work until every request is answered and a short quiet has passed', async () => {
-    const room = new WaitingRoom(60, 5_000);
-    const leave = arrive(room, '/api/scenarios/s1');
-    let went = false;
-    const work = room.quiet().then(() => { went = true; });
-    await wait(100);
-    expect(went).toBe(false);
-    leave();
-    await wait(20);
-    expect(went).toBe(false);
-    await work;
-    expect(went).toBe(true);
+  it('gives the steady income the engine gives', async () => {
+    const plan: CashFlowInput = {
+      currentAge: 60, endAge: 90, province: 'ON', employmentIncome: 0, retirementAge: 60, annualExpenses: 50_000,
+      inflationRate: 0.02, nominalReturnRate: 0.05, cppStartAge: 65, oasStartAge: 65,
+      rrspBalance: 800_000, tfsaBalance: 100_000, nonRegBalance: 0,
+    };
+    const options = { trials: 100, seed: 3 };
+    expect(await new LongWork().levelIncome(plan, options)).toEqual(findLevelIncome(plan, options));
   });
 
-  it('goes on at once when nobody waits, or only the long work itself does', async () => {
-    const room = new WaitingRoom(60, 5_000);
-    arrive(room, '/api/projections/household/h1/level-income');
-    const started = performance.now();
-    await room.quiet();
-    expect(performance.now() - started).toBeLessThan(50);
+  it('does two things at once, and the third when one is done', async () => {
+    const work = new LongWork(2);
+    const [first, second, third] = await Promise.all([1, 2, 3].map(() => work.run<[number, number]>(file, 300)));
+    expect(second[0]).toBeLessThan(first[1]);
+    expect(third[0]).toBeGreaterThanOrEqual(Math.min(first[1], second[1]));
   });
 
-  it('does not wait for ever', async () => {
-    const room = new WaitingRoom(60, 80);
-    arrive(room, '/api/scenarios/s1');
-    await room.quiet();
+  it('passes a failure on and frees its place', async () => {
+    const work = new LongWork(1);
+    await expect(work.run(file, 'fail')).rejects.toThrow('no');
+    await expect(work.run(file, 'silent')).rejects.toThrow('without an answer');
+    await work.run(file, 0);
   });
 });
 

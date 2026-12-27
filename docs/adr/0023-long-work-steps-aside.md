@@ -1,7 +1,7 @@
 # ADR 0023: Long work steps aside, and the same question is worked out once
 
 **Date:** 2026-12-24  
-**Status:** Accepted
+**Status:** Accepted. ADR 0031 replaces the pausing, and keeps 40 answers.
 
 ---
 

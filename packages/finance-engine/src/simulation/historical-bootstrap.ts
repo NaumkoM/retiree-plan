@@ -1,5 +1,5 @@
 import type { CashFlowInput } from '../projection/cash-flow.js';
-import { drawnFromHistory, finish, marketRuns } from './markets.js';
+import { drawnFromHistory, marketRuns } from './markets.js';
 
 export interface HistoricalBootstrapInput extends CashFlowInput {
   /** Historical annual return series for each asset class (blended before passing, or pass raw) */
@@ -64,10 +64,10 @@ export function runHistoricalBootstrapSimulation(
   const trialPaths: number[][] = [];
   const shortfallIndexes: number[] = [];
   const markets = drawnFromHistory(input, input.historicalReturns, { trials, seed: input.seed });
-  const successCount = finish(marketRuns(input, markets, ({ years, shortfallIndex }) => {
+  const successCount = marketRuns(input, markets, ({ years, shortfallIndex }) => {
     trialPaths.push(years.map((yr) => yr.totalNetWorth));
     shortfallIndexes.push(shortfallIndex);
-  }));
+  });
 
   // --- Percentiles by year ---
   const percentilesByYear = [];
