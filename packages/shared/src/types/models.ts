@@ -162,7 +162,12 @@ export interface ProjectionYear {
   year: number;
   age: number;
   grossIncome: number;
+  /** All entered income: pay, pensions, rent and anything else but CPP and OAS. */
   employmentIncome: number;
+  /** The part of `employmentIncome` that is pay or self-employment income. */
+  workIncome?: number;
+  /** The part of `employmentIncome` from workplace pensions and annuities. Money drawn from a pension account is in `rrspWithdrawal`. */
+  pensionIncome?: number;
   cppIncome: number;
   oasIncome: number;
   rrspWithdrawal: number;

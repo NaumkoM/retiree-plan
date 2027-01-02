@@ -537,6 +537,23 @@ function normalizeIncomeType(type: string | undefined): string {
   return (type ?? '').trim().toUpperCase().replace(/[\s-]+/g, '_');
 }
 
+/** The year's entered income by kind: pay, and pensions and annuities. What is in neither is rent and the like. */
+interface IncomeKinds {
+  work: number;
+  pension: number;
+}
+
+/** Income with no type is taken for pay: it stops at retirement as pay does. */
+function incomeKindsOf(sources: readonly { type?: string; amount: number }[]): IncomeKinds {
+  const kinds = { work: 0, pension: 0 };
+  for (const { type, amount } of sources) {
+    const name = normalizeIncomeType(type);
+    if (name === '' || WORK_INCOME_TYPES.has(name)) kinds.work += amount;
+    else if (PENSION_INCOME_TYPES.has(name)) kinds.pension += amount;
+  }
+  return kinds;
+}
+
 /**
  * Each member's income for the year, using their own age and retirement age,
  * plus the part of it that counts as eligible pension income for splitting.
@@ -547,7 +564,8 @@ function resolveMemberIncomeByOwnAge(
   memberYears: Record<string, MemberYear>,
   inflationFactor: number,
   passing?: Passing | null,
-): { income: Record<string, number>; eligiblePension: Record<string, number>; work: Record<string, WorkEarnings> } {
+): { income: Record<string, number>; eligiblePension: Record<string, number>; work: Record<string, WorkEarnings>; kinds: IncomeKinds } {
+  const paid: { type: string; amount: number }[] = [];
   const income = Object.fromEntries(members.map((m) => [m.id, 0])) as Record<string, number>;
   const eligiblePension = Object.fromEntries(members.map((m) => [m.id, 0])) as Record<string, number>;
   const work = Object.fromEntries(members.map((m) => [m.id, { employment: 0, selfEmployment: 0 }])) as Record<string, WorkEarnings>;
@@ -566,13 +584,14 @@ function resolveMemberIncomeByOwnAge(
       receiver = passing.survivorId;
     }
     income[receiver] += amount;
+    paid.push({ type, amount });
     if (type === 'EMPLOYMENT') work[receiver].employment += amount;
     if (type === 'SELF_EMPLOYMENT') work[receiver].selfEmployment += amount;
     if (PENSION_INCOME_TYPES.has(type) || (RRIF_INCOME_TYPES.has(type) && memberYears[receiver].age >= 65)) {
       eligiblePension[receiver] += amount;
     }
   }
-  return { income, eligiblePension, work };
+  return { income, eligiblePension, work, kinds: incomeKindsOf(paid) };
 }
 
 /**
@@ -1007,6 +1026,7 @@ export function prepareProjection(input: CashFlowInput): PreparedProjection {
 
     // ── Income ────────────────────────────────────────────────────────────────
     let employmentIncome: number;
+    let incomeKinds: IncomeKinds;
     // Eligible pension income among the household's income sources, for the
     // pension income amount when the household is taxed as one person.
     let householdEligiblePension = 0;
@@ -1022,9 +1042,11 @@ export function prepareProjection(input: CashFlowInput): PreparedProjection {
           amount: src.indexToInflation !== false ? src.annualAmount * inflationFactor : src.annualAmount,
         }));
       employmentIncome = active.reduce((sum, src) => sum + src.amount, 0);
+      incomeKinds = incomeKindsOf(active);
       householdEligiblePension = eligiblePensionFrom(active, age);
     } else {
       employmentIncome = isWorking ? input.employmentIncome * inflationFactor : 0;
+      incomeKinds = { work: employmentIncome, pension: 0 };
     }
 
     // Per-person mode: each member's own age this year.
@@ -1058,6 +1080,7 @@ export function prepareProjection(input: CashFlowInput): PreparedProjection {
       // Each person's income follows their own age and retirement age.
       if (input.memberIncomeSources && input.memberIncomeSources.length > 0) {
         employmentIncome = Object.values(memberOtherIncome).reduce((s, v) => s + v, 0);
+        incomeKinds = r.kinds;
       }
     } else {
       memberOtherIncome = resolveMemberOtherIncome(
@@ -1247,7 +1270,7 @@ export function prepareProjection(input: CashFlowInput): PreparedProjection {
 
     return {
       age, year, alone, planReturnRate, inflationFactor, taxIndex, isWorking, isSaving, rrspContribution, plannedTfsa, tfsaAnnualLimit,
-      propertyValue, propertySaleProceeds, propertyGain, employmentIncome, memberOtherIncome,
+      propertyValue, propertySaleProceeds, propertyGain, employmentIncome, incomeKinds, memberOtherIncome,
       payrollContributions, payrollDeductionLine, cppIncome, memberCpp, taxYear: prepareTaxYear(payers, taxIndex, currentYear),
       payers, oasBenefitGross, spending, livingExpenses, expenses, debtPayments, debtInterest, liabilityBalance,
       deductibleInterestLine, memberShares, rs, nonRegShares, rrifMinimumRate, benefitsStarted: cppIncome + oasBenefitGross > 0,
@@ -1282,7 +1305,7 @@ export function prepareProjection(input: CashFlowInput): PreparedProjection {
     for (let yearIndex = 0; yearIndex < plannedYears.length; yearIndex++) {
       const {
         age, year, alone, planReturnRate, inflationFactor, taxIndex, isWorking, isSaving, rrspContribution, plannedTfsa, tfsaAnnualLimit,
-        propertyValue, propertySaleProceeds, propertyGain, employmentIncome, memberOtherIncome,
+        propertyValue, propertySaleProceeds, propertyGain, employmentIncome, incomeKinds, memberOtherIncome,
         payrollContributions, payrollDeductionLine, cppIncome, memberCpp, taxYear,
         payers, oasBenefitGross, spending, memberShares, rs, nonRegShares, rrifMinimumRate, benefitsStarted,
         regularPayments: plannedPayments, loanClaims,
@@ -1609,6 +1632,8 @@ export function prepareProjection(input: CashFlowInput): PreparedProjection {
         age,
         grossIncome: round(totalIncome),
         employmentIncome: round(employmentIncome),
+        workIncome: round(incomeKinds.work),
+        pensionIncome: round(incomeKinds.pension),
         cppIncome: round(cppIncome),
         oasIncome: round(oasIncome),
         rrspWithdrawal: round(rrspWithdrawal),
